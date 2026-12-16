@@ -10,6 +10,23 @@ import type { Worker } from './types.js';
 
 export type HeadlessTerminal = InstanceType<typeof headless.Terminal>;
 
+/** How often a worker's screen is read with nothing new on it: one stuck on a login screen prints nothing more. */
+const LOOK_EVERY_MS = 8000;
+
+/**
+ * The workers whose screen the office should read now: the ones that printed something, and every
+ * one of them at least every LOOK_EVERY_MS, since a worker stuck on a trust or login screen sits
+ * there printing nothing at all. They are marked as read as they come (see WorkerManager.checkBlocked).
+ */
+export function* toLookAt(workers: Iterable<Worker>, now = Date.now()): Generator<Worker> {
+  for (const w of workers) {
+    if (!w.printed && now - w.lookedAt <= LOOK_EVERY_MS) continue;
+    w.printed = false;
+    w.lookedAt = now;
+    yield w;
+  }
+}
+
 /**
  * A fresh screen for a worker's terminal, in place of the one it had, reading its progress reports
  * (`progress`, see ProviderAdapter.screen) and its title off it.

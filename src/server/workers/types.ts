@@ -68,6 +68,8 @@ export interface Worker {
   viewers: Map<string, string>; // clientId -> name
   /** It printed something since the office last read its screen (see WorkerManager.checkBlocked). */
   printed: boolean;
+  /** When the office last read its screen, so one printing nothing is still looked at now and then (see toLookAt). */
+  lookedAt: number;
   leftNeedsInputAt: number;
   hookToken: string;
   /** Claude never reported SessionStart: it's stuck on a trust/login/onboarding screen. */

@@ -24,7 +24,7 @@ import { restoreWorkers, saveWorkers } from './persist.js';
 import { WorkerPrs } from './pr.js';
 import { WIN, binScript, defaultShell, resolveCommand, shellRun, shq, writeOfficeCommands } from './process.js';
 import { CARRY_ON_PROMPT, WorkerTasks } from './tasks.js';
-import { newTerm, offlineBanner, screenText, type HeadlessTerminal } from './terminal.js';
+import { newTerm, offlineBanner, screenText, toLookAt, type HeadlessTerminal } from './terminal.js';
 import type { HookEnv, OpenedPr, RepoSource, RunAs, Worker, WorkerContext, WorkerEvents, WorkerHandle } from './types.js';
 import { clamp, safeEq, truncate } from './util.js';
 import { COLORS, NAMES, newWorker } from './worker.js';
@@ -131,7 +131,7 @@ export class WorkerManager {
     // A session may have ended (and written its final tally) while the office was down.
     for (const w of this.workers.values()) this.scanUsage(w);
     this.blockedTimer = setInterval(() => {
-      for (const w of this.workers.values()) if (w.printed) this.checkBlocked(w);
+      for (const w of toLookAt(this.workers.values())) this.checkBlocked(w);
     }, BLOCKED_SCAN_MS);
     this.usageTimer = setInterval(() => {
       for (const w of this.workers.values()) {
@@ -996,7 +996,6 @@ export class WorkerManager {
    * it once the screen moves on.
    */
   private checkBlocked(w: Worker) {
-    w.printed = false;
     const blockedBy = w.info.kind === 'agent' ? providerAdapter(w.info.provider)?.screen?.blocked : undefined;
     if (!w.term || !blockedBy) return;
     const s = w.info.status;

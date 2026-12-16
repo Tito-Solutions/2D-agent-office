@@ -18,6 +18,7 @@ export function newWorker(info: WorkerInfo, tracker: UsageTracker, hookToken = r
     info,
     viewers: new Map(),
     printed: true,
+    lookedAt: 0,
     leftNeedsInputAt: 0,
     hookToken,
     state: providerAdapter(info.provider)?.createState?.(),
