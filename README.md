@@ -35,7 +35,7 @@ curl -fsSL https://raw.githubusercontent.com/AgentSystemLabs/agent-office/main/i
 - **A floor per project.** Ride the elevator, pick one of your GitHub repos, and the office clones it (showing how far along it is) and opens a floor for it. Every worker, board and queue on that floor works in that checkout.
 - **Workers at desks.** Walk up to an empty desk (or click it), press **E**, and pick Claude Code, Codex, OpenCode, Grok, Muse, DeepSeek Harness, Pi or Cursor, each with its model and reasoning effort. Its status and task show over its head, and anyone can open its terminal and type.
 - **Talk instead of typing.** Hold **Ctrl+Space** (or the **🎤**) in a worker's terminal or a prompt box and say what you want: it's typed in for you to send. Your browser does the listening, so there's nothing to install.
-- **Light on your computer.** The office is its floor plan seen from above, drawn on a plain canvas: no WebGL, no 3D models, so it runs on anything with a browser and leaves the machine to the workers. Walk with the keys or click where you want to go; scroll to zoom in.
+- **Light on your computer.** The office is its floor plan seen from above, drawn on a plain canvas: no WebGL, no 3D models, so it runs on anything with a browser and leaves the machine to the workers. Click where you want to be and you are there; the keys take small steps; scroll to zoom in.
 - **You can't miss who needs you.** A worker that stops to ask you something pulses red at its desk, puts a banner on your screen saying who and what for, and sounds an alarm. One that has finished jumps for joy and dings. Press **N** to go straight to whoever is waiting.
 - **From your phone, too.** `/lite` is the office as a list: every worker and what it's waiting on, its terminal with the keys a phone keyboard lacks, and the boards.
 - **GitHub on the walls.** Issues and pull requests hang on cork boards. Hand an issue to a worker, queue tasks, give a worker its own git worktree and open its PR with one key (if one gets deleted behind the office's back, the worker waits at its desk until you rebuild it). One task can span several projects: the worker gets a worktree of each, and a PR in each that links the others.
@@ -365,7 +365,7 @@ deploy/coolify.sh ssh 'node /opt/agent-office/bin/agent-office.js accounts invit
 | Key | Action |
 | --- | --- |
 | W A S D | Walk (hold Shift to run) |
-| Click | Walk to a spot, or use what you clicked (you walk over first if it's out of reach) |
+| Click | Be at that spot in a blink, or beside what you clicked, using it |
 | Wheel / + − | Zoom in on where you are, or out to the whole floor |
 | E | Use what you're next to: hire a worker, open its terminal, read a board, call a meeting, ride the elevator |
 | P | Give a task to a new worker, or to the one at this desk |

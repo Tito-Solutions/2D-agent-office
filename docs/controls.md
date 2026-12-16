@@ -5,7 +5,7 @@ Back to the [README](../README.md).
 | Key | Action |
 | --- | --- |
 | W A S D / arrows | Walk (hold Shift to run) |
-| Click / tap | Walk to the spot you clicked, or use what you clicked (a desk, a board, the elevator…): you walk over first if it's out of reach |
+| Click / tap | Be at the spot you clicked in a blink, or beside what you clicked (a desk, a board, the elevator…), using it |
 | Wheel / + − | Zoom in on where you are, or out until the whole floor fits (pinch on a phone) |
 | E | Use what you're next to (the bar at the bottom of the screen names it): hire a worker, open its terminal, read a board, prompt a board agent, call a meeting in the meeting room, draw on the whiteboard, read the docs at the bookshelf, bang the gong, ride the elevator, knock through the north wall past the gong for 2 more desks (at the **🚧 Room to grow** sign) |
 | P | Prompt: give a task to a new worker, or to the one at this desk |
@@ -20,7 +20,7 @@ Back to the [README](../README.md).
 | T / Enter | Chat |
 | G / 1–6 | Emote: hold G for the wheel (point and let go) or press 1–6 to wave, give a thumbs up, clap, dance, point or facepalm; everyone on your floor sees it over your head |
 | / | Search the chat and every terminal on your floor |
-| Ctrl + K (⌘K on a Mac) | Command palette: find a worker, issue, PR, service, board, teammate or action; Enter opens it, Shift+Enter walks you there first |
+| Ctrl + K (⌘K on a Mac) | Command palette: find a worker, issue, PR, service, board, teammate or action; Enter opens it, Shift+Enter puts you beside it first |
 | V | Join voice; in voice, hold to talk (you're muted when you let go) |
 | M | Mute / unmute in voice |
 | Ctrl + Space | Dictate, in a worker's terminal or a prompt box: hold it and talk, and what you said is typed in when you let go. A quick tap leaves it listening until the next tap. The **🎤** does the same |
@@ -28,7 +28,7 @@ Back to the [README](../README.md).
 | Esc | Close any window and get back to the office. In a terminal, **Hide**, **✕** and Esc only hide the terminal; the worker keeps running |
 | Ctrl + [ | Send Esc to a terminal instead, to close a menu like Claude's `/skills` or interrupt Claude. **⎋ Esc** in the terminal's header does the same |
 
-You can also click a worker in the Workers panel (**🤖 Workers**, top right) to open its terminal, and someone under **👥 In the office** to walk over to them.
+You can also click a worker in the Workers panel (**🤖 Workers**, top right) to open its terminal, and someone under **👥 In the office** to be next to them in a blink.
 
 On a phone, the floor works with taps and pinches, or use the phone view at `/lite` instead: a terminal there has a row of keys under it (**1** **2** **3**, the arrows, Enter, Tab, Esc, Ctrl+C) and a box to send a prompt. See [Features](features.md).
 

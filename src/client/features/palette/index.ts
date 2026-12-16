@@ -1,6 +1,6 @@
 /**
  * The command palette (Ctrl+K, ⌘K on a Mac): the workers, the office's actions, its boards, the pull
- * requests, issues and services, and the people in it. Enter does it; Shift+Enter walks you over to
+ * requests, issues and services, and the people in it. Enter does it; Shift+Enter puts you beside
  * where it's done first.
  */
 import { DESK_BY_ID, type DeskDef } from '../../../shared/layout';
@@ -57,7 +57,7 @@ export function installPalette(ctx: Ctx, parts: PaletteParts) {
     return best;
   }
 
-  /** An entry that walks you over to `kind`'s spot (Shift+Enter) before doing what Enter does. */
+  /** An entry that puts you beside `kind`'s spot (Shift+Enter) before doing what Enter does. */
   function at(kind: Interactable['kind'], what: string, entry: Omit<PaletteEntry, 'walk'>): PaletteEntry {
     const it = spotOf(kind);
     return { ...entry, walk: it ? () => walkThen(it, entry.open, what) : undefined };
@@ -144,7 +144,7 @@ export function installPalette(ctx: Ctx, parts: PaletteParts) {
     for (const p of store.peers.values()) {
       if (p.id === store.you) continue;
       const floor = store.onMyFloor(p) ? 'On this floor' : `On the ${store.floors.find((f) => f.id === p.floor)?.name ?? 'other'} floor`;
-      // As clicking them under "In the office" does: over to them, by elevator if need be.
+      // As clicking them under "In the office" does: next to them, on their floor first if need be.
       out.push({ icon: '🙂', kind: 'Teammate', title: p.name, detail: floor, open: () => parts.walking.walkTo(p.id) });
     }
     return out;
