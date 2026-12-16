@@ -8,7 +8,7 @@ import { ROOF } from '../../shared/rooftop.js';
 import type { Ctx } from '../office/context.js';
 import { newClient } from '../office/client.js';
 import { COLOR_RE, spotFrom, str } from '../office/input.js';
-import { floorView, roofView, screensOf } from '../office/views.js';
+import { floorView, roofView } from '../office/views.js';
 import { dispatch } from './dispatch.js';
 import { features } from './handlers/index.js';
 import { mapNews } from './handlers/settings.js';
@@ -85,7 +85,6 @@ export function onConnection(ctx: Ctx, ws: WebSocket, url: URL, session: Session
     leaveOnMerge: leaveOnMerge.state(),
     ...(onRoof ? roofView(ctx) : floorView(ctx, floor)),
   });
-  screensOf(ctx, client, floor);
   broadcast({ t: 'peer.join', peer: client.peer }, id);
   if (account) accountsChanged(); // now online
   floorsChanged();

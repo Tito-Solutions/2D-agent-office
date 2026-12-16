@@ -17,10 +17,8 @@ export function newWorker(info: WorkerInfo, tracker: UsageTracker, hookToken = r
   return {
     info,
     viewers: new Map(),
-    screenDirty: true,
-    lastLines: [],
+    printed: true,
     leftNeedsInputAt: 0,
-    keyframeAt: 0,
     hookToken,
     state: providerAdapter(info.provider)?.createState?.(),
     failStreak: 0,

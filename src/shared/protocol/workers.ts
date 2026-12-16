@@ -145,14 +145,6 @@ export interface WorktreeState {
   repos?: { name: string; state: WorktreeState }[];
 }
 
-/** A styled run of text on a terminal row: [text, fg, bg, flags]. */
-export type Run = [string, number, number, number];
-/** Color encoding: -1 default, 0..255 palette, >= 0x1000000 means 0x1000000 | rgb. */
-export const RGB_FLAG = 0x1000000;
-export const FLAG_BOLD = 1;
-export const FLAG_INVERSE = 2;
-export const FLAG_DIM = 4;
-
 /**
  * A worker sent home on a map that keeps them (see MapPlan.sendHome): locked up in the castle's
  * dungeon, or adrift outside the station's airlock. Who it was, and when it went, which is how far it
@@ -205,7 +197,6 @@ export type WorkerServerMsg =
   /** A worker's gone; `jail`, when it was sent home on a map that locks workers up (MapPlan.sendHome), with it in there now. */
   | { t: 'worker.remove'; workerId: string; jail?: JailState }
   | { t: 'worker.worktree'; workerId: string; state: WorktreeState }
-  | { t: 'screen'; workerId: string; cols: number; rows: number; lines: Record<number, Run[]>; full: boolean; cursor: [number, number] }
   | { t: 'term.snapshot'; workerId: string; data: string; cols: number; rows: number }
   | { t: 'term.data'; workerId: string; data: string }
   /** Someone else in that terminal (`id`, a PeerInfo id) is typing; only its other viewers get these. */

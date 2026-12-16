@@ -5,7 +5,7 @@ import { features } from '../ws/handlers/index.js';
 import type { Ctx, Navigation } from './context.js';
 import type { Client } from './client.js';
 import type { Spot } from './input.js';
-import { floorView, roofView, screensOf } from './views.js';
+import { floorView, roofView } from './views.js';
 
 /** Taking people between the floors, the roof and the lobby. */
 export function navigation(ctx: Ctx): Navigation {
@@ -18,7 +18,6 @@ export function navigation(ctx: Ctx): Navigation {
     const left = leave(c, at);
     Object.assign(c.peer, { floor: floor.id });
     ctx.sendTo(c, { t: 'floor.enter', peers: [...ctx.clients.values()].map((o) => o.peer), ...floorView(ctx, floor) });
-    screensOf(ctx, c, floor);
     arrived(c, left);
     floor.arrived();
     floor.workers.wakeAll();
