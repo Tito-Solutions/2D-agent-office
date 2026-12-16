@@ -1,134 +1,125 @@
 /**
- * Walking over to someone (clicked in the sidebar, or in the palette), riding the elevator first if
- * they're on another floor; and walking over to something to use it (Shift+Enter in the palette).
- * A key of yours takes over.
+ * Walking over to things: a spot you clicked, something to use (and using it once you're there), or
+ * someone under "In the office" (by elevator first, when they're on another floor).
  */
-import { seatOn } from '../../../shared/maps';
-import type { PeerInfo } from '../../../shared/protocol';
+import { STATION_AGENT } from '../../../shared/layout';
+import type { Pt } from '../../../shared/nav';
 import type { Ctx } from '../../core/context';
 import type { CoreState } from '../../core/ctx';
 import type { Parts } from '../../core/parts';
+import type { Interactable } from '../../core/types';
 import { store } from '../../state';
-import { closeAllModals, toast } from '../../ui/dom';
-import { wayTo } from './walkto';
+import { toast } from '../../ui/dom';
 
-/** Near enough to talk: where a walk over to someone ends. */
-const NEAR_ENOUGH = 1.6;
+/** What the hint bar calls each kind of thing you walk to. */
+const KIND_NAME: Record<string, string> = {
+  issues: 'the Issues board',
+  pulls: 'the PR board',
+  queue: 'the task queue',
+  services: 'the Services board',
+  elevator: 'the elevator',
+  gong: 'the gong',
+  whiteboard: 'the whiteboard',
+  bookshelf: 'the bookshelf',
+  meeting: 'the meeting room',
+  expand: 'the back office',
+};
 
-/** Registers the walk's own tick ('steer'), and takes the player's path ends. */
-export function installWalking(ctx: Ctx, core: CoreState, parts: Pick<Parts, 'worlds' | 'travel' | 'cars' | 'seating' | 'climbing'>) {
+/** How close you walk up to someone. */
+const BESIDE = 1.2;
+
+export function installWalking(ctx: Ctx, core: CoreState, parts: Pick<Parts, 'travel'>) {
   const { player } = ctx;
-  const { plan, inOffice, officeWing } = parts.worlds;
-  /** Who you're on your way to (clicked in the sidebar), and when to look again at where they've got to. */
-  let walkingTo: { id: string; replanAt: number } | null = null;
+  /** What you're on your way to, for the hint bar, and where. */
+  let errand: string | null = null;
+  let dest: Pt | null = null;
+  /** Someone you're on your way to on another floor: the walk carries on once you've arrived there. */
+  let pendingPeer: string | null = null;
 
-  /** Walks you over to a teammate, riding the elevator first if they're on another floor. A key of yours takes over. */
+  /** What `it` is called. */
+  function nameOf(it: Interactable): string {
+    if (it.label) return it.label;
+    const desk = it.deskId ? ctx.plan().byId.get(it.deskId) : undefined;
+    if (desk?.station) return `the ${STATION_AGENT[desk.station].name}`;
+    if (desk) {
+      const w = store.workerAtDesk(desk.id);
+      return w ? `${w.name} at ${desk.label}` : desk.label;
+    }
+    return KIND_NAME[it.kind] ?? it.kind;
+  }
+
+  function go(to: Pt, name: string | null, then?: () => void): boolean {
+    const clear = () => {
+      errand = null;
+      dest = null;
+      ctx.hint.invalidate();
+    };
+    const ok = player.walkTo(
+      to,
+      () => {
+        clear();
+        then?.();
+      },
+      clear,
+    );
+    if (ok) {
+      errand = name;
+      dest = to;
+      ctx.hint.invalidate();
+    }
+    return ok;
+  }
+
+  /** A spot on the floor you clicked: the nearest place to stand there. */
+  function walkToSpot(x: number, z: number) {
+    go(ctx.plan().nav.nearestWalkable([x, z]), null);
+  }
+
+  /** The place you stand to use `it`: short of it, on the way from where you are. */
+  function spotFor(it: Interactable): Pt {
+    const reach = ctx.interactions.has(it.kind) ? ctx.interactions.reach(it.kind) : 2;
+    const dx = player.pos.x - it.x;
+    const dz = player.pos.z - it.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const out = Math.min(reach * 0.6, d);
+    return ctx.plan().nav.nearestWalkable([it.x + (dx / d) * out, it.z + (dz / d) * out]);
+  }
+
+  /** Over to `it`, then `then` (using it, say). `name` is what the hint calls the errand. */
+  function walkThen(it: Interactable, then: () => void, name = nameOf(it)) {
+    if (core.trip) return;
+    go(spotFor(it), name, then);
+  }
+
+  /** Over to teammate `id`, by elevator first if they're on another floor. */
   function walkTo(id: string) {
     const p = store.peers.get(id);
     if (!p || id === store.you) return;
-    if (p.lite) return void toast(`📱 ${p.name} is on the 2D view, not anywhere in the office itself`);
-    if (!store.onMyFloor(p) && !p.floor) return;
-    if (!parts.cars.getOut()) return;
-    if (player.seat) parts.seating.standUp();
-    ctx.activities.stopAll('walk');
-    errand = null;
-    walkingTo = { id, replanAt: 0 };
-    if (store.onMyFloor(p)) toast(`🚶 Walking over to ${p.name}`);
-    else {
-      toast(`🛗 Taking the elevator to ${p.name}, on the ${store.floors.find((f) => f.id === p.floor)?.name ?? 'other'} floor`);
-      parts.travel.ride(p.floor!, true);
+    if (p.lite) return void toast(`📱 ${p.name} is on the phone view, not standing anywhere in the office`);
+    if (!store.onMyFloor(p)) {
+      if (!p.floor) return;
+      pendingPeer = id;
+      toast(`🛗 Off to the ${store.floors.find((f) => f.id === p.floor)?.name ?? 'other'} floor, to ${p.name}`);
+      parts.travel.switchFloor(p.floor, true);
+      return;
     }
+    const dx = player.pos.x - p.x;
+    const dz = player.pos.z - p.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const to = ctx.plan().nav.nearestWalkable([p.x + (dx / d) * BESIDE, p.z + (dz / d) * BESIDE]);
+    if (!go(to, p.name, () => (player.facing = Math.atan2(p.x - player.pos.x, p.z - player.pos.z)))) toast(`There's no way over to ${p.name} from here`, 'warn');
   }
+  // Arrived on their floor: on over to them.
+  store.on('floor', () => {
+    const id = pendingPeer;
+    pendingPeer = null;
+    if (id && store.peers.get(id) && store.onMyFloor(store.peers.get(id)!)) setTimeout(() => walkTo(id), 50);
+  });
 
-  function stopWalking() {
-    walkingTo = null;
+  function stopWalkingTo() {
+    pendingPeer = null;
     player.stopWalking();
   }
 
-  /** Stops the walk over to someone, if you're on one: what starting anything else does first. */
-  function stopWalkingTo() {
-    if (walkingTo) stopWalking();
-  }
-
-  /** Where they are, sitting or standing. */
-  function whereIs(p: PeerInfo): { x: number; y: number; z: number } {
-    return parts.cars.rideOf(p.id) ?? ((p.seat && seatOn(plan(), p.seat)) || p);
-  }
-
-  /** There: stop, and turn to them. */
-  function arrivedAt(at: { x: number; z: number }) {
-    stopWalking();
-    const yaw = Math.atan2(at.x - player.pos.x, at.z - player.pos.z);
-    player.facing = yaw;
-    player.camYaw = yaw - Math.PI;
-  }
-
-  /** Each frame: keep heading for them, looking again every so often in case they've moved on. */
-  function walkTick(now: number) {
-    if (!walkingTo || core.trip || parts.climbing.climber.active || parts.cars.driver.active || !player.enabled) return;
-    // Sitting down on the way is stopping there.
-    if (player.seat) return stopWalking();
-    const p = store.peers.get(walkingTo.id);
-    if (!p || !store.onMyFloor(p)) {
-      toast(p ? `${p.name} left the floor before you got there` : 'They left the office', 'warn');
-      return stopWalking();
-    }
-    const at = whereIs(p);
-    if (Math.hypot(at.x - player.pos.x, at.z - player.pos.z) < NEAR_ENOUGH && Math.abs(at.y - player.pos.y) < 1) return arrivedAt(at);
-    if (now < walkingTo.replanAt) return;
-    walkingTo.replanAt = now + 800;
-    // Round the office's rooms and up its stairs; on a map of its own, round what's in the way on its floor.
-    player.walkPath(inOffice() ? wayTo(player.pos, at, officeWing()) : ctx.world().nav.route([player.pos.x, player.pos.z], [at.x, at.z]).slice(1).map(([x, z]) => ({ x, z })));
-  }
-
-  ctx.ticks.add('steer', ({ now }) => walkTick(now));
-
-  player.onPathEnd = (why) => {
-    if (errand) return errandEnd(why);
-    if (!walkingTo) return;
-    if (why === 'cancelled') return void (walkingTo = null);
-    const p = store.peers.get(walkingTo.id);
-    if (!p) return stopWalking();
-    const at = whereIs(p);
-    // As near as the way goes (they're behind a desk, or on the couch): that'll do.
-    if (Math.hypot(at.x - player.pos.x, at.z - player.pos.z) < 3) return arrivedAt(at);
-    if (why === 'stuck') {
-      toast(`🚧 Couldn't find a way over to ${p.name}`, 'warn');
-      stopWalking();
-    } else walkingTo.replanAt = 0;
-  };
-
-  // ---- Walking over to something, then using it (Shift+Enter in the palette) -----------------------
-  /** What you're on your way to (see walkThen): where to stand, what it's called, what to turn to and what to do there. */
-  let errand: { at: { x: number; z: number }; what: string; face?: { x: number; z: number }; then: () => void } | null = null;
-
-  /**
-   * Walks you over to `at` on this floor and does `then` when you get there, as if you'd walked up
-   * and pressed E. Where there's no walking to be done (up on the roof, riding the elevator, on the
-   * ladder, driving a car) it just does it. A key of yours takes over, and then it doesn't happen.
-   */
-  function walkThen(at: { x: number; y?: number; z: number }, what: string, then: () => void, face?: { x: number; z: number }) {
-    if (core.upTop || core.trip || ctx.activities.running('climber') || ctx.activities.running('driver')) return then();
-    closeAllModals();
-    if (player.seat) parts.seating.standUp();
-    ctx.activities.stopAll('errand');
-    if (walkingTo) stopWalking();
-    errand = { at, what, face, then };
-    toast(`🚶 Walking over to ${what}`);
-    const to = { x: at.x, y: at.y ?? 0, z: at.z };
-    // As walkTick does: round the office's rooms (and its back office), or round what's in the way on a map of its own.
-    player.walkPath(inOffice() ? wayTo(player.pos, to, officeWing()) : ctx.world().nav.route([player.pos.x, player.pos.z], [to.x, to.z]).slice(1).map(([x, z]) => ({ x, z })));
-  }
-
-  function errandEnd(why: 'arrived' | 'cancelled' | 'stuck') {
-    const e = errand!;
-    errand = null;
-    if (why === 'cancelled') return;
-    if (why === 'stuck') toast(`🚧 Couldn't find a way over to ${e.what}, so here it is from where you are`, 'warn');
-    else if (e.face) arrivedAt(e.face);
-    else stopWalking();
-    e.then();
-  }
-
-  return { walkTo, stopWalkingTo, walkThen };
+  return { walkTo, walkThen, walkToSpot, stopWalkingTo, nameOf, errand: () => errand, destination: () => dest };
 }

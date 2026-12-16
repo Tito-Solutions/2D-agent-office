@@ -9,13 +9,13 @@
     <link rel="stylesheet" href="./lite.css" />
   </head>
   <body class="lite">
-    <!-- The 2D view (lite.ts): the office without the 3D, for a phone or a computer the 3D is too much for. -->
+    <!-- The phone view (lite.ts): the office as a list, without the floor, for a phone. -->
     <header class="lite-bar">
       <label class="lite-floor" title="The floor you're on: pick another to see its workers">
         <span class="lite-floor-label">Floor</span>
         <select id="floor" aria-label="Floor"></select>
       </label>
-      <a id="to-3d" class="btn" href="/?3d=1" title="The 3D office, where you walk around">🏢 3D</a>
+      <a id="to-3d" class="btn" href="/" title="The office floor, where you walk around">🏢 Office</a>
     </header>
     <main class="lite-main">
       <p id="floor-meta" class="lite-meta"></p>

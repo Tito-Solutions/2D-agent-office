@@ -27,7 +27,7 @@ export function needingYou(workers: Iterable<WorkerInfo>): (WorkerInfo & { statu
 }
 
 /**
- * The 3D office's Workers panel: the ones that need you on top (longest first), everyone else where
+ * The office's Workers panel: the ones that need you on top (longest first), everyone else where
  * they've always been, in the order they were hired, so the list only moves when someone's stuck.
  */
 export function needyFirst(workers: Iterable<WorkerInfo>): WorkerInfo[] {
@@ -36,7 +36,7 @@ export function needyFirst(workers: Iterable<WorkerInfo>): WorkerInfo[] {
 }
 
 /**
- * Every worker, as the 2D view lists them: the ones waiting on someone first (see waitingInOrder), then
+ * Every worker, as the phone view lists them: the ones waiting on someone first (see waitingInOrder), then
  * the ones at work, then the rest (ready, or done and seen to), asleep last; hired first within each.
  */
 export function byUrgency(workers: Iterable<WorkerInfo>): WorkerInfo[] {

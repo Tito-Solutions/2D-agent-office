@@ -4,8 +4,6 @@ import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { EMPTY_PLAN } from '../src/shared/floorplan.js';
-import { parked } from '../src/shared/garage.js';
-import { JUKEBOX_TUNES } from '../src/shared/jukebox.js';
 import type { ServerMsg } from '../src/shared/protocol.js';
 
 // The store keeps the floor you're on in localStorage and times things by performance.now(): stand both
@@ -73,17 +71,16 @@ const welcome = () =>
     ...floorView('f1'),
   });
 
-/** What a floor you arrive on fires, in order. */
-const FLOOR_TOPICS = ['floor', 'project', 'workers', 'issues', 'pulls', 'queue', 'meeting', 'decor', 'floorPlan', 'services', 'dog', 'jukebox', 'whiteboard', 'drawing', 'cabinet', 'cabinetFrame', 'ball', 'cars', 'jail'];
+/** What a floor you arrive on fires, in order. The floor still brings the fields of things the office no longer shows (a dog, a jukebox…), which no slice takes in. */
+const FLOOR_TOPICS = ['floor', 'project', 'workers', 'issues', 'pulls', 'queue', 'meeting', 'floorPlan', 'services', 'whiteboard', 'drawing'];
 
 /** Every topic, to listen for them all. */
-const TOPICS = ['peers', 'workers', 'issues', 'pulls', 'chat', 'project', 'screens', 'team', 'upgrade', 'services', 'decor', 'floorPlan', 'usage', 'limits', 'queue', 'me', 'accounts', 'signins', 'notify', 'machine', 'floors', 'floor', 'projectsDir', 'repos', 'dog', 'jukebox', 'sky', 'theme', 'map', 'leaveOnMerge', 'whiteboard', 'drawing', 'cabinet', 'cabinetFrame', 'meeting', 'prompts', 'ball', 'cars', 'jail'] as const;
+const TOPICS = ['peers', 'workers', 'issues', 'pulls', 'chat', 'project', 'screens', 'team', 'upgrade', 'services', 'floorPlan', 'usage', 'limits', 'queue', 'me', 'accounts', 'signins', 'notify', 'machine', 'floors', 'floor', 'projectsDir', 'repos', 'leaveOnMerge', 'whiteboard', 'drawing', 'meeting', 'prompts'] as const;
 
 /** Every message the store takes in (and one it doesn't), and the topics it fires, in the order it has always fired them. */
 const RUN: [ServerMsg, string[]][] = [
-  [welcome(), ['map', ...FLOOR_TOPICS, 'peers', 'chat', 'upgrade', 'usage', 'limits', 'me', 'notify', 'machine', 'floors', 'projectsDir', 'sky', 'theme', 'prompts', 'leaveOnMerge']],
-  [msg({ t: 'pong', at: 0, now: 1_000_000 }), ['jukebox']],
-  [msg({ t: 'pong', at: -1e6, now: 1_000_000 }), []],
+  [welcome(), [...FLOOR_TOPICS, 'peers', 'chat', 'upgrade', 'usage', 'limits', 'me', 'notify', 'machine', 'floors', 'projectsDir', 'prompts', 'leaveOnMerge']],
+  [msg({ t: 'pong', at: 0, now: 1_000_000 }), []],
   [msg({ t: 'floors', floors: [{ id: 'f1', name: 'f1' }] }), ['floors']],
   [msg({ t: 'projectsDir', state: { dir: '~/q', custom: true } }), ['projectsDir']],
   [msg({ t: 'floor.repos', repos: [] }), ['repos']],
@@ -94,7 +91,7 @@ const RUN: [ServerMsg, string[]][] = [
   [msg({ t: 'worker.update', worker: worker('w-2', 'desk-2') }), ['workers']],
   [msg({ t: 'screen', workerId: 'w-2', cols: 80, rows: 24, lines: { 0: [['hi', 1, -1, 0]] }, full: true, cursor: [0, 0] }), ['screens']],
   [msg({ t: 'worker.remove', workerId: 'w-2' }), ['workers']],
-  [msg({ t: 'worker.remove', workerId: 'f1-w1', jail: { prisoners: [{ id: 'f1-w1' }], bones: 0 } }), ['workers', 'jail']],
+  [msg({ t: 'worker.remove', workerId: 'f1-w1', jail: { prisoners: [{ id: 'f1-w1' }], bones: 0 } }), ['workers']],
   [msg({ t: 'gh.issues', state: { items: [], fetchedAt: 2, loading: false } }), ['issues']],
   [msg({ t: 'gh.pulls', state: { items: [], fetchedAt: 2, loading: false } }), ['pulls']],
   [msg({ t: 'team', state: {} }), ['team']],
@@ -103,11 +100,10 @@ const RUN: [ServerMsg, string[]][] = [
   [msg({ t: 'signins', state: {} }), ['signins']],
   [msg({ t: 'upgrade', state: { available: true, phase: 'idle' } }), ['upgrade']],
   [msg({ t: 'services', state: { items: [], port: 1 } }), ['services']],
-  [msg({ t: 'decor', items: [] }), ['decor']],
+  [msg({ t: 'decor', items: [] }), []],
   [msg({ t: 'plan', plan: { labels: {}, wing: 2 } }), ['floorPlan']],
-  [msg({ t: 'jukebox', state: { on: false, track: 'lofi', startedAt: 0, elapsed: 0 } }), ['jukebox']],
-  [msg({ t: 'cabinet', state: { player: { id: 'p-b' }, scores: [] } }), ['cabinet']],
-  [msg({ t: 'cabinet.frame', frame: { board: [] } }), ['cabinetFrame']],
+  [msg({ t: 'jukebox', state: { on: false, track: 'lofi', startedAt: 0, elapsed: 0 } }), []],
+  [msg({ t: 'cabinet', state: { player: { id: 'p-b' }, scores: [] } }), []],
   [msg({ t: 'wb.update', elements: [el('e2', 1)] }), ['whiteboard']],
   [msg({ t: 'wb.update', elements: [el('e2', 0)] }), []],
   [msg({ t: 'wb.people', people: ['p-a'] }), ['drawing']],
@@ -117,14 +113,10 @@ const RUN: [ServerMsg, string[]][] = [
   [msg({ t: 'meeting', state: { current: null, past: [] } }), ['meeting']],
   [msg({ t: 'notify', state: {} }), ['notify']],
   [msg({ t: 'machine', state: {} }), ['machine']],
-  [msg({ t: 'dog', dog: null }), ['dog']],
-  [msg({ t: 'ball', ball: {} }), ['ball']],
-  [msg({ t: 'cars', cars: [{ x: 0, z: 0, rotY: 0, speed: 0, steer: 0 }] }), ['cars']],
-  [msg({ t: 'car.move', car: 0, x: 1, z: 1, rotY: 0, speed: 1, steer: 0 }), []],
-  [msg({ t: 'sky', state: { hour: 2 } }), ['sky']],
-  [msg({ t: 'theme', state: { pick: 'none', active: null } }), ['theme']],
-  [msg({ t: 'map', state: { pick: 'office', custom: [] } }), ['map']],
-  [msg({ t: 'map', state: { pick: 'castle', custom: [] } }), ['map', 'peers']],
+  [msg({ t: 'dog', dog: null }), []],
+  [msg({ t: 'sky', state: { hour: 2 } }), []],
+  [msg({ t: 'theme', state: { pick: 'none', active: null } }), []],
+  [msg({ t: 'map', state: { pick: 'castle', custom: [] } }), []],
   [msg({ t: 'prompts', state: { custom: {} } }), ['prompts']],
   [msg({ t: 'leaveOnMerge', state: { on: true } }), ['leaveOnMerge']],
   [msg({ t: 'chat', name: 'A', color: '#fff', text: 'hi', at: 1 }), ['chat']],
@@ -148,7 +140,6 @@ test('each message leaves the fields it always has', () => {
   assert.equal(store.you, 'p-a');
   assert.equal(store.floor, 'f1');
   assert.deepEqual([...store.workers.keys()], ['f1-w1']);
-  assert.equal(store.carOf('p-b')?.seat, 'driver');
   assert.equal(storage.get('agent-office.floor'), 'f1');
   // A screen that changes size starts over.
   store.apply(msg({ t: 'screen', workerId: 'f1-w1', cols: 80, rows: 24, lines: { 1: [['a', 1, -1, 0]] }, full: true, cursor: [1, 1] }));
@@ -157,49 +148,23 @@ test('each message leaves the fields it always has', () => {
   store.apply(msg({ t: 'screen', workerId: 'f1-w1', cols: 90, rows: 24, lines: {}, full: false, cursor: [0, 0] }));
   assert.equal(store.screens.get('f1-w1')!.version, 5);
   assert.equal(store.screens.get('f1-w1')!.lines.length, 0);
-  // Somebody else at the cabinet: the last game's screen goes.
-  store.apply(msg({ t: 'cabinet', state: { player: { id: 'p-a' }, scores: [] } }));
-  store.apply(msg({ t: 'cabinet.frame', frame: { board: [1] } }));
-  store.apply(msg({ t: 'cabinet', state: { player: { id: 'p-a' }, scores: [1] } }));
-  assert.deepEqual(store.cabinetFrame, { board: [1] });
-  store.apply(msg({ t: 'cabinet', state: { player: { id: 'p-b' }, scores: [] } }));
-  assert.equal(store.cabinetFrame, null);
-  // Onto another map: nobody's sitting any more.
-  assert.equal(store.peers.get('p-a')!.seat, 's1');
-  store.apply(msg({ t: 'map', state: { pick: 'castle', custom: [] } }));
-  assert.equal(store.peers.get('p-a')!.seat, undefined);
-  assert.equal(store.plan().id, 'castle');
   // The chat keeps the last 200 lines.
   for (let i = 0; i < 205; i++) store.apply(msg({ t: 'chat', name: 'A', color: '#fff', text: `${i}`, at: i }));
   assert.equal(store.chat.length, 200);
   assert.equal(store.chat[0].text, '5');
-  // The quickest pong sets the office's clock.
-  store.apply(msg({ t: 'pong', at: clock, now: 5_000_000 }));
-  const now = store.officeNow();
-  assert.ok(now > 5_000_000 && now < 5_001_000, String(now));
-  // A car that isn't there doesn't move.
-  store.apply(msg({ t: 'car.move', car: 5, x: 1, z: 1, rotY: 0, speed: 1, steer: 0 }));
-  assert.equal(store.cars.length, 1);
 });
 
 test('a listener sees the store as it was when its topic fired', () => {
   store.apply(welcome());
   const seen: Record<string, unknown> = {};
   const offs = [
-    // The map fires before the floor is taken in, the jukebox's clock already forgotten.
-    store.on('map', () => (seen.map = { floor: store.floor, workers: [...store.workers.keys()], clock: store.clock })),
     // The floor's topics fire once all of it is in, and the people's once the floor's have.
-    store.on('floor', () => (seen.floor = { peers: [...store.peers.keys()], jail: store.jail.bones, cars: store.cars.length })),
-    store.on('workers', () => (seen.workers = store.jail.bones)),
+    store.on('floor', () => (seen.floor = { peers: [...store.peers.keys()], workers: [...store.workers.keys()], plan: store.floorPlan.wing })),
+    store.on('peers', () => (seen.peers = { floor: store.floor })),
   ];
-  store.apply(msg({ t: 'floor.enter', peers: [peer('p-z', { floor: 'f2' })], ...floorView('f2'), jail: { prisoners: [], bones: 3 } }));
-  assert.deepEqual(seen.floor, { peers: ['p-z'], jail: 3, cars: 1 });
-  store.apply(msg({ t: 'pong', at: clock, now: 9_000_000 }));
-  store.apply({ ...welcome(), floor: 'f1', workers: [worker('w-9', 'desk-9')] } as ServerMsg);
-  assert.deepEqual(seen.map, { floor: 'f2', workers: ['f2-w1'], clock: undefined });
-  // Sent home to the dungeon: the workers' listeners already see the jail.
-  store.apply(msg({ t: 'worker.remove', workerId: 'w-9', jail: { prisoners: [{ id: 'w-9' }], bones: 7 } }));
-  assert.equal(seen.workers, 7);
+  store.apply(msg({ t: 'floor.enter', peers: [peer('p-z', { floor: 'f2' })], ...floorView('f2') }));
+  assert.deepEqual(seen.floor, { peers: ['p-z'], workers: ['f2-w1'], plan: 1 });
+  assert.deepEqual(seen.peers, { floor: 'f2' });
   for (const off of offs) off();
 });
 
@@ -211,10 +176,9 @@ test('what the browser remembers keeps its keys and shapes', () => {
   assert.deepEqual(state.lastSpot(), { floor: 'f1', name: 'F', x: 1, y: 2, z: 3, facing: 4 });
   assert.ok(storage.has('agent-office.spot'));
   const settings = state.loadSettings();
-  assert.deepEqual(settings, { view: 'first', volume: 0.7, muted: false, music: 0.5, musicMuted: false, pageTurns: true, pushToTalk: false, notify: true, needsYouSound: 'once', hud: state.HUD_DEFAULTS, pins: [] });
-  state.saveSettings({ ...settings, volume: 2, view: 'third', needsYouSound: 'remind' });
+  assert.deepEqual(settings, { volume: 0.7, muted: false, pageTurns: true, pushToTalk: false, notify: true, needsYouSound: 'once', hud: state.HUD_DEFAULTS, pins: [] });
+  state.saveSettings({ ...settings, volume: 2, needsYouSound: 'remind' });
   assert.equal(state.loadSettings().volume, 1);
-  assert.equal(state.loadSettings().view, 'third');
   assert.equal(state.loadSettings().needsYouSound, 'remind');
   // A setting saved as something the office doesn't know goes back to how it starts.
   state.saveSettings({ ...settings, needsYouSound: 'loud' as never });
@@ -225,7 +189,7 @@ test('what the browser remembers keeps its keys and shapes', () => {
 
 test("the store's keys are its state, as window.__office shows them", () => {
   // As the office had them before its store was split into slices: methods and the slices aren't among them.
-  assert.deepEqual(Object.keys(store).sort(), ['accounts', 'ball', 'cabinet', 'cabinetFrame', 'cars', 'carsAt', 'chat', 'clock', 'decor', 'dog', 'dogStart', 'drawing', 'floor', 'floorPlan', 'floors', 'ice', 'invites', 'issues', 'jail', 'jukebox', 'leaveOnMerge', 'limits', 'machine', 'map', 'me', 'meeting', 'notify', 'peers', 'profile', 'project', 'projectsDir', 'prompts', 'pulls', 'queue', 'repos', 'screens', 'services', 'signins', 'sky', 'subs', 'team', 'theme', 'upgrade', 'usage', 'whiteboard', 'workers', 'you']);
+  assert.deepEqual(Object.keys(store).sort(), ['accounts', 'chat', 'drawing', 'floor', 'floorPlan', 'floors', 'ice', 'invites', 'issues', 'leaveOnMerge', 'limits', 'machine', 'me', 'meeting', 'notify', 'peers', 'profile', 'project', 'projectsDir', 'prompts', 'pulls', 'queue', 'repos', 'screens', 'services', 'signins', 'subs', 'team', 'upgrade', 'usage', 'whiteboard', 'workers', 'you']);
 });
 
 test('a new store starts every field where it always has', async () => {
@@ -244,11 +208,9 @@ test('a new store starts every field where it always has', async () => {
       upgrade: { available: false, phase: 'idle' },
       usage: { total: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, cost: 0, calls: 0 }, today: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, cost: 0, calls: 0 }, day: '', pauseHiring: false },
       limits: { windows: [], at: 0 }, notify: {}, machine: { cpu: 0, cores: 0, memUsed: 0, memTotal: 0, history: [], workers: 0 },
-      sky: null, theme: { pick: 'auto', active: null }, prompts: { custom: {} }, leaveOnMerge: { on: false }, map: { pick: 'office', custom: [] },
-      meeting: { current: null, past: [] }, decor: [], floorPlan: EMPTY_PLAN, services: { items: [], port: 4600 },
-      dog: null, dogStart: 0, jukebox: { on: false, track: JUKEBOX_TUNES[0].id, startedAt: 0, elapsed: 0, since: 0 }, clock: '<undefined>',
-      whiteboard: [], drawing: [], cabinet: { player: null, scores: [] }, cabinetFrame: null, ball: {},
-      cars: parked(), carsAt: [], jail: { prisoners: [], bones: 0 },
+      prompts: { custom: {} }, leaveOnMerge: { on: false },
+      meeting: { current: null, past: [] }, floorPlan: EMPTY_PLAN, services: { items: [], port: 4600 },
+      whiteboard: [], drawing: [],
       team: null, accounts: null, signins: null,
     },
   );

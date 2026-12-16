@@ -7,8 +7,8 @@ import { store } from '../../state';
 import { clip } from '../../ui/dom';
 import { openMeeting, type MeetingPreset } from '../../ui/meeting';
 
-// The kinds of thing you can use that this defines (see InteractKinds in world/types.ts).
-declare module '../../world/types' {
+// The kinds of thing you can use that this defines (see InteractKinds in core/types.ts).
+declare module '../../core/types' {
   interface InteractKinds {
     meeting: true;
   }
@@ -31,7 +31,7 @@ export function installMeeting(ctx: Ctx, parts: Pick<Parts, 'waiting' | 'actions
   }
 
   ctx.interactions.define('meeting', {
-    reach: 7,
+    reach: 3.4,
     hint: () => {
       const m = store.meeting.current;
       const p = m && MEETING_PATTERNS[m.pattern];

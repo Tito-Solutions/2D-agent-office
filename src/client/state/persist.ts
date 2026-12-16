@@ -25,7 +25,7 @@ export function loadProfile(): (Omit<Profile, 'look'> & { look?: Look }) | null 
   return null;
 }
 
-/** Without a look, the 3D office still has you pick a character (the 2D view saves only a name). */
+/** Without a look, the office still has you pick a character (the phone view saves only a name). */
 export function saveProfile(p: Omit<Profile, 'look'> & { look?: Look }) {
   try {
     localStorage.setItem(PROFILE_KEY, JSON.stringify(p));
@@ -33,8 +33,6 @@ export function saveProfile(p: Omit<Profile, 'look'> & { look?: Look }) {
     // storage blocked
   }
 }
-
-export type ViewMode = 'first' | 'third';
 
 /** The panels you can show or hide on screen, from the ☰ menu. */
 export type HudPanel = 'workers' | 'people' | 'spend' | 'limits' | 'chat' | 'floor';
@@ -46,13 +44,9 @@ export const NEEDS_YOU_SOUNDS = ['off', 'once', 'remind'] as const;
 export type NeedsYouSound = (typeof NEEDS_YOU_SOUNDS)[number];
 
 export interface Settings {
-  view: ViewMode;
   /** Office sounds, 0–1. */
   volume: number;
   muted: boolean;
-  /** The lounge jukebox, 0–1, apart from the office sounds. */
-  music: number;
-  musicMuted: boolean;
   /** The swish of a page turning as you read at the bookshelf. */
   pageTurns: boolean;
   /** Voice chat starts muted and V is held down to talk, instead of an open mic. */
@@ -89,15 +83,11 @@ export function rememberFloor(id: string | null) {
 
 const SPOT_KEY = 'agent-office.spot';
 
-/** Where you were standing, on which floor (or the roof), to be back there when you come back in. */
+/** Where you were standing, on which floor, to be back there when you come back in. */
 export interface Spot {
   floor: string;
   /** What that floor was called, to say so if it's gone by then. */
   name: string;
-  /** The building's map then (see shared/maps): a spot on another map is nowhere on this one. */
-  map?: string;
-  /** Sitting on its throne. */
-  throne?: boolean;
   x: number;
   y: number;
   z: number;
@@ -110,7 +100,7 @@ export function lastSpot(): Spot | null {
     const s = JSON.parse(localStorage.getItem(SPOT_KEY) ?? 'null');
     const finite = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
     if (s && typeof s.floor === 'string' && s.floor && finite(s.x) && finite(s.y) && finite(s.z) && finite(s.facing)) {
-      return { floor: s.floor, name: typeof s.name === 'string' ? s.name : '', ...(typeof s.map === 'string' ? { map: s.map } : {}), ...(s.throne === true ? { throne: true } : {}), x: s.x, y: s.y, z: s.z, facing: s.facing };
+      return { floor: s.floor, name: typeof s.name === 'string' ? s.name : '', x: s.x, y: s.y, z: s.z, facing: s.facing };
     }
   } catch {
     // storage blocked
@@ -127,14 +117,11 @@ export function rememberSpot(s: Spot) {
 }
 
 export function loadSettings(): Settings {
-  const s: Settings = { view: 'first', volume: 0.7, muted: false, music: 0.5, musicMuted: false, pageTurns: true, pushToTalk: false, notify: true, needsYouSound: 'once', hud: { ...HUD_DEFAULTS }, pins: [] };
+  const s: Settings = { volume: 0.7, muted: false, pageTurns: true, pushToTalk: false, notify: true, needsYouSound: 'once', hud: { ...HUD_DEFAULTS }, pins: [] };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null');
-    if (saved?.view === 'first' || saved?.view === 'third') s.view = saved.view;
     if (typeof saved?.volume === 'number' && Number.isFinite(saved.volume)) s.volume = Math.max(0, Math.min(1, saved.volume));
     if (typeof saved?.muted === 'boolean') s.muted = saved.muted;
-    if (typeof saved?.music === 'number' && Number.isFinite(saved.music)) s.music = Math.max(0, Math.min(1, saved.music));
-    if (typeof saved?.musicMuted === 'boolean') s.musicMuted = saved.musicMuted;
     if (typeof saved?.pageTurns === 'boolean') s.pageTurns = saved.pageTurns;
     if (typeof saved?.pushToTalk === 'boolean') s.pushToTalk = saved.pushToTalk;
     if (typeof saved?.notify === 'boolean') s.notify = saved.notify;

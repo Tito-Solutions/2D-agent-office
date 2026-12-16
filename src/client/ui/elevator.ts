@@ -1,7 +1,6 @@
 import './elevator.css';
 import type { CloneProgress, FloorInfo, RepoChoice, ServerMsg } from '../../shared/protocol';
 import { cloneLabel, cloneStep, floorPalette, normalizeRepo, sameRepo } from '../../shared/floors';
-import { ROOF, ROOF_NAME } from '../../shared/rooftop';
 import type { Net } from '../net';
 import { store } from '../state';
 import { h, openModal, timeAgo, toast, type Modal } from './dom';
@@ -12,18 +11,11 @@ import { confirmDialog } from './prompt';
 // the office runs there are no floors, and this is where you start. Admins can take a floor off the
 // building here too; its checkout stays on disk. Under the floors, it goes down to the garage.
 
-/**
- * The garage under the building, where the elevator goes too. It isn't a floor: it's down under the
- * one you're on (from the roof, the bottom one), level with the street.
- */
-export const GARAGE = '@garage';
 
 export interface ElevatorOptions {
   net: Net;
-  /** Rides to a floor, the roof (ROOF) or the garage (GARAGE). */
+  /** Rides to a floor. */
   ride(floorId: string): void;
-  /** You're down in the garage (or out on the street), under the floor you're on. */
-  downstairs(): boolean;
 }
 
 /** How many repositories the list shows at once; typing narrows it down. */
@@ -118,9 +110,8 @@ export function openElevator(opts: ElevatorOptions): void {
   const choice = (): string | undefined => selected ?? normalizeRepo(filter);
 
   const floorButton = (f: FloorInfo, i: number) => {
-    // Down in the garage, your floor is somewhere to go back up to.
     const mine = f.id === store.floor;
-    const here = mine && !opts.downstairs();
+    const here = mine;
     const p = floorPalette(f.palette);
     const stats: (HTMLElement | string)[] = [];
     if (f.cloning) stats.push(h('span', { title: f.clone?.detail ?? 'Being cloned' }, cloneLabel(f.clone)));
@@ -175,54 +166,11 @@ export function openElevator(opts: ElevatorOptions): void {
     confirmDialog(`Take ${f.name} off the building?`, `${workers}${people}Nothing is deleted: its checkout stays in ${f.dir}, .agent-office folder and all.${own}`, '🗑 Remove floor', () => net.send({ t: 'floor.remove', floor: f.id }));
   };
 
-  /** The roof, over every floor: the rooftop bar. */
-  const roofButton = () => {
-    const here = store.floor === ROOF;
-    const people = [...store.peers.values()].filter((p) => p.floor === ROOF).length;
-    const btn = h(
-      'button.floor-btn',
-      { type: 'button', class: here ? 'here' : '', disabled: here, title: here ? "You're up on the roof" : `Ride up to the ${ROOF_NAME.toLowerCase()}` },
-      h('span.floor-no', { style: 'background:#2b2d42' }, '🍸'),
-      h('span.floor-text', {}, h('span.floor-name', {}, ROOF_NAME, here ? h('span.here-tag', {}, 'you are here') : null), h('span.floor-sub', {}, 'The roof: a DJ playing drum and bass, a bar, and the city all around')),
-      h('span.floor-stats', {}, people ? h('span', { title: 'People up there' }, `🧑 ${people}`) : ''),
-    );
-    btn.addEventListener('click', () => {
-      if (here) return;
-      modal.close();
-      opts.ride(ROOF);
-    });
-    return btn;
-  };
-
-  /** Under floor 1: the garage, level with the street. */
-  const garageButton = () => {
-    const here = opts.downstairs();
-    const bottom = store.floors.find((f) => !f.cloning);
-    const under = store.floor === ROOF ? `Under ${bottom?.name ?? 'the building'}, level with the street` : 'Under the building, level with the street: the cars, and the way out';
-    const btn = h(
-      'button.floor-btn',
-      { type: 'button', class: here ? 'here' : '', disabled: here, title: here ? "You're down at the street" : 'Ride down to the garage' },
-      h('span.floor-no', { style: 'background:#2b2d42' }, '🏎️'),
-      h('span.floor-text', {}, h('span.floor-name', {}, 'Garage', here ? h('span.here-tag', {}, 'you are here') : null), h('span.floor-sub', {}, under)),
-      h('span.floor-stats', {}),
-    );
-    btn.addEventListener('click', () => {
-      if (here) return;
-      modal.close();
-      opts.ride(GARAGE);
-    });
-    return btn;
-  };
 
   const renderFloors = () => {
     const floors = store.floors;
-    const built = floors.some((f) => !f.cloning);
-    // Top floor first, the way an elevator's buttons stack, with the roof over them, floor 1 and then the garage at the bottom.
-    floorsEl.replaceChildren(
-      ...(built ? [roofButton()] : []),
-      ...(floors.length ? floors.map(floorRow).reverse() : [h('p.empty', {}, 'No floors yet.')]),
-      ...(built ? [garageButton()] : []),
-    );
+    // Top floor first, the way an elevator's buttons stack.
+    floorsEl.replaceChildren(...(floors.length ? floors.map(floorRow).reverse() : [h('p.empty', {}, 'No floors yet.')]));
   };
 
   const repoRow = (r: RepoChoice) => {

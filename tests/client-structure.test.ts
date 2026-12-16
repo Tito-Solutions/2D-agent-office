@@ -15,7 +15,7 @@ function importsOf(file: string, types = true): string[] {
   for (const m of read(file).matchAll(/^\s*(import|export)\s(type\s)?[^'"]*?from\s+'(\.[^']+)'|^\s*import\s+'(\.[^']+)'/gm)) {
     if (m[2] && !types) continue;
     const spec = m[3] ?? m[4];
-    // A stylesheet, or an asset's URL (a model, a sound).
+    // A stylesheet, or an asset's URL (a sound).
     if (spec.endsWith('.css') || spec.includes('?')) continue;
     // The shared code (src/shared) names its imports as the server does, with .js for .ts.
     const base = path.resolve(path.dirname(file), spec.replace(/\.js$/, ''));
@@ -42,7 +42,7 @@ function graph(entry: string): Set<string> {
 test('main.ts installs every feature, each with one install line', () => {
   const main = read(path.join(client, 'main.ts'));
   const features = readdirSync(path.join(client, 'features')).filter((d) => statSync(path.join(client, 'features', d)).isDirectory());
-  assert.ok(features.length >= 30, `found ${features.length} features`);
+  assert.ok(features.length >= 12, `found ${features.length} features`);
   for (const f of features) {
     const dir = path.join(client, 'features', f);
     const installs = readdirSync(dir)
@@ -63,16 +63,22 @@ test('no part of the office imports main.ts: it only puts them together', () => 
   }
 });
 
-test('the 2D view loads no three.js, and none of the 3D office: what it shares with it is three.js-free', () => {
+test('nothing in the client loads three.js or a 3D library: the office is drawn on a canvas', () => {
+  for (const rel of readdirSync(client, { recursive: true }) as string[]) {
+    if (!rel.endsWith('.ts')) continue;
+    assert.doesNotMatch(read(path.join(client, rel)), /from '(three|babylonjs|pixi\.js|@babylonjs\/[^']*)(?:\/[^']*)?'/, `${rel} imports a 3D library`);
+  }
+});
+
+test('the phone view loads none of the office floor: what it shares with it is in shared/', () => {
   const lite = graph(path.join(client, 'lite.ts'));
   for (const f of lite) {
     const rel = path.relative(client, f);
-    assert.doesNotMatch(read(f), /from 'three(?:\/[^']*)?'/, `${rel} (loaded by lite.ts) imports three.js`);
-    assert.ok(!/^(core|features|input|world|player)\//.test(rel), `lite.ts loads ${rel}, part of the 3D office`);
+    assert.ok(!/^(core|features|input)\//.test(rel), `lite.ts loads ${rel}, part of the office floor`);
   }
-  // What the 2D view and the 3D office share.
+  // What the phone view and the office share.
   for (const shared of ['shared/title.ts', 'shared/hiring.ts']) {
     assert.ok(lite.has(path.join(client, shared)), `lite.ts uses ${shared}`);
-    assert.ok(graph(path.join(client, 'main.ts')).has(path.join(client, shared)), `the 3D office uses ${shared}`);
+    assert.ok(graph(path.join(client, 'main.ts')).has(path.join(client, shared)), `the office uses ${shared}`);
   }
 });

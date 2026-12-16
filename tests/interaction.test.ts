@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { interactionAvailable, type DeskKey, type InteractionState } from '../src/client/interaction.js';
-import type { Interactable } from '../src/client/world/types.js';
+import type { Interactable } from '../src/client/core/types.js';
 
-const state = (overrides: Partial<InteractionState> = {}): InteractionState => ({ room: false, note: null, carrying: false, ...overrides });
+const state = (overrides: Partial<InteractionState> = {}): InteractionState => ({ room: false, ...overrides });
 const interaction = (kind: Interactable['kind'], extra: Partial<Interactable> = {}): Interactable => ({ kind, x: 0, z: 0, radius: 1, ...extra });
 
 test('unused desk keys are not handled without an interaction target', () => {
@@ -15,8 +15,9 @@ test('unused desk keys are not handled without an interaction target', () => {
 test('E remains handled by representative nearby interactions', () => {
   assert.equal(interactionAvailable(interaction('desk', { deskId: 'desk-1' }), 'E', state()), true);
   assert.equal(interactionAvailable(interaction('elevator'), 'E', state()), true);
-  assert.equal(interactionAvailable(interaction('dog'), 'E', state()), true);
-  assert.equal(interactionAvailable(interaction('ladder'), 'E', state()), true);
+  assert.equal(interactionAvailable(interaction('gong'), 'E', state()), true);
+  assert.equal(interactionAvailable(interaction('whiteboard'), 'E', state()), true);
+  assert.equal(interactionAvailable(interaction('issues'), 'O', state()), false);
 });
 
 test('desk-specific keys are handled only when their action is available', () => {
@@ -28,12 +29,17 @@ test('desk-specific keys are handled only when their action is available', () =>
   assert.equal(interactionAvailable(desk, 'B', state({ worker })), false);
   assert.equal(interactionAvailable(desk, 'C', state({ worker })), true);
   assert.equal(interactionAvailable(desk, 'X', state({ worker })), true);
+  assert.equal(interactionAvailable(desk, 'R', state({ worker })), false);
+  assert.equal(interactionAvailable(desk, 'R', state({ worker: { ...worker!, status: 'exited' } })), true);
 });
 
-test('carried issue actions still consume E at their valid destinations', () => {
-  for (const target of [interaction('issues'), interaction('queue'), interaction('meeting'), interaction('desk', { deskId: 'desk-1' })]) {
-    assert.equal(interactionAvailable(target, 'E', state({ carrying: true })), true);
-  }
+test('a board agent takes a prompt, and its terminal and X once someone is there', () => {
+  const kiosk = interaction('station', { deskId: 'station-issues' });
+  assert.equal(interactionAvailable(kiosk, 'E', state()), true);
+  assert.equal(interactionAvailable(kiosk, 'O', state()), false);
+  const worker = { id: 'worker-1', status: 'working' } as InteractionState['worker'];
+  assert.equal(interactionAvailable(kiosk, 'O', state({ worker })), true);
+  assert.equal(interactionAvailable(kiosk, 'X', state({ worker })), true);
 });
 
 test('L hangs a sign over any desk, empty or not, but not over a bean bag or a meeting chair', () => {
@@ -42,6 +48,7 @@ test('L hangs a sign over any desk, empty or not, but not over a bean bag or a m
   assert.equal(interactionAvailable(interaction('desk', { deskId: 'desk-1' }), 'L', state({ worker })), true);
   assert.equal(interactionAvailable(interaction('desk', { deskId: 'beanbag-1' }), 'L', state()), false);
   assert.equal(interactionAvailable(interaction('desk', { deskId: 'meeting-1' }), 'L', state({ room: true })), false);
+  assert.equal(interactionAvailable(interaction('desk', { deskId: 'meeting-1' }), 'E', state({ room: true })), true);
   assert.equal(interactionAvailable(interaction('expand'), 'E', state()), true);
   assert.equal(interactionAvailable(null, 'L', state()), false);
 });

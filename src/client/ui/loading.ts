@@ -1,5 +1,3 @@
-import type { ModelsProgress } from '../world/models';
-
 /**
  * The loading screen: the card in index.html, up from the page's first paint while the code downloads,
  * with the office's name, a bar and a line saying what it's waiting on. It comes down once the office is
@@ -8,8 +6,7 @@ import type { ModelsProgress } from '../world/models';
  */
 
 /**
- * Longest the loading screen stays up with nothing happening: a slow download that keeps coming in keeps
- * it up (the world isn't built without it), but a stalled one, an office that doesn't answer or a page that
+ * Longest the loading screen stays up with nothing happening: an office that doesn't answer or a page that
  * broke on the way never keeps you out.
  */
 export const CAP_MS = 8000;
@@ -41,7 +38,7 @@ export class Gate {
     void Promise.allSettled(steps).then(() => this.open('ready'));
   }
 
-  /** Something's still happening (more of a file came in, a step settled): the cap starts over from now. */
+  /** Something's still happening (a step settled): the cap starts over from now. */
   stillGoing() {
     if (this.released) return;
     clearTimeout(this.timer);
@@ -66,17 +63,13 @@ export interface LoadingScreen {
 /** How long the fade out takes, with some to spare, in case its end is never heard of. */
 const FADE_MS = 600;
 
-/**
- * Starts the loading screen's clock and has its bar count the model files that `watchModels` reports,
- * plus the steps it waits on; each report puts the cap back. Call it before anything is loaded.
- */
-export function loadingScreen(watchModels: (fn: (p: ModelsProgress) => void) => () => void, capMs = CAP_MS): LoadingScreen {
+/** Starts the loading screen's clock; its bar counts the steps it waits on. Call it before anything is loaded. */
+export function loadingScreen(capMs = CAP_MS): LoadingScreen {
   const screen = document.getElementById('loading');
   const bar = screen?.querySelector<HTMLElement>('.loading-bar');
   const fill = screen?.querySelector<HTMLElement>('.loading-fill');
   const line = screen?.querySelector<HTMLElement>('.loading-say');
 
-  let files: ModelsProgress = { asked: 0, done: 0 };
   let frameDrawn = () => {};
   const frame: Step = { say: 'Loading the office', done: new Promise<void>((resolve) => (frameDrawn = resolve)) };
   /** Every step and whether it has settled, the first frame's first. */
@@ -84,7 +77,7 @@ export function loadingScreen(watchModels: (fn: (p: ModelsProgress) => void) => 
   let drawn = false;
   let given = false;
   let gone = false;
-  /** How much of the bar is filled: never less than it was, so it doesn't go back when more is asked for. */
+  /** How much of the bar is filled: never less than it was. */
   let shown = 0;
 
   const fillTo = (part: number) => {
@@ -95,20 +88,13 @@ export function loadingScreen(watchModels: (fn: (p: ModelsProgress) => void) => 
   };
   const paint = () => {
     if (gone) return;
-    fillTo((files.done + steps.filter((s) => s.settled).length) / (files.asked + steps.length));
-    // Files still coming in before the office is built, then whichever step is next.
-    const unpacking = !given && files.done < files.asked;
-    const say = (unpacking ? 'Unpacking the office' : steps.find((s) => !s.settled)?.step.say) ?? 'Opening the doors';
+    fillTo(steps.filter((s) => s.settled).length / steps.length);
+    const say = steps.find((s) => !s.settled)?.step.say ?? 'Opening the doors';
     if (line && line.textContent !== say) line.textContent = say;
   };
   const gate = new Gate((why) => {
-    if (why === 'cap') {
-      const waiting = steps.filter((s) => !s.settled).map((s) => s.step.say);
-      if (files.done < files.asked) waiting.push(`${files.asked - files.done} of ${files.asked} model files`);
-      console.warn(`The office went ${capMs / 1000} s with nothing happening, so in you go anyway. Still waiting on: ${waiting.join('; ')}`);
-    }
+    if (why === 'cap') console.warn(`The office went ${capMs / 1000} s with nothing happening, so in you go anyway. Still waiting on: ${steps.filter((s) => !s.settled).map((s) => s.step.say).join('; ')}`);
     gone = true;
-    stopWatching();
     fillTo(1);
     if (!screen) return;
     // Faded out once whatever it waited for is on screen: the frame after the office's first.
@@ -116,13 +102,11 @@ export function loadingScreen(watchModels: (fn: (p: ModelsProgress) => void) => 
       screen.classList.add('gone');
       const remove = () => screen.remove();
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return remove();
-      // Its own fade's end, not the bar's filling up.
       screen.addEventListener('transitionend', (e) => e.target === screen && remove());
       setTimeout(remove, FADE_MS);
     });
   }, capMs);
 
-  // Every model file asked for, coming in or done, and every step settled, is a sign of life (see CAP_MS).
   const follow = (s: (typeof steps)[number]) => {
     const settle = () => {
       s.settled = true;
@@ -131,11 +115,6 @@ export function loadingScreen(watchModels: (fn: (p: ModelsProgress) => void) => 
     };
     void s.step.done.then(settle, settle);
   };
-  const stopWatching = watchModels((p) => {
-    files = p;
-    gate.stillGoing();
-    paint();
-  });
   follow(steps[0]);
 
   return {

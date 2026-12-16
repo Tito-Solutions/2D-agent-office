@@ -1,24 +1,13 @@
 import './settings.css';
 import type { Net } from '../net';
 import type { OfficeSound } from '../sound';
-import { store, type NeedsYouSound, type Settings, type ViewMode } from '../state';
+import { store, type NeedsYouSound, type Settings } from '../state';
 import { askNotifyPermission, notifyPermission, type DesktopNotifier } from '../notify';
-import type { ThemePick, WebhookKind } from '../../shared/protocol';
-import { THEME_PICKS } from '../../shared/theme';
-import { mapChoices } from '../../shared/maps';
-import { dogSetting } from './settings-dog';
+import type { WebhookKind } from '../../shared/protocol';
 import { h, openModal, timeAgo } from './dom';
 import { agentFields, choiceLabel, officeChoice } from './provider';
 import { openPromptEditor, rewrittenPrompts } from './prompts';
-import { outsideSetting } from './settings-sky';
 import { choiceRow } from './settings-rows';
-
-const VIEWS: [ViewMode, string, string][] = [
-  ['first', '👀 First person', 'See through your own eyes. Click the office to look around with the mouse and click things to use them. Esc frees the mouse.'],
-  ['third', '🎥 Third person', 'Follow your character from behind. Drag to orbit the camera, scroll to zoom, and click things to use them.'],
-];
-
-const THEME_LABEL: Record<ThemePick, string> = { auto: '📅 By the calendar', halloween: '🎃 Halloween', christmas: '🎄 Christmas', off: 'Off' };
 
 const WEBHOOK_NAME: Record<WebhookKind, string> = { slack: 'Slack', discord: 'Discord', other: 'a webhook' };
 
@@ -26,10 +15,10 @@ const WEBHOOK_NAME: Record<WebhookKind, string> = { slack: 'Slack', discord: 'Di
 export type SettingsPane = 'you' | 'sound' | 'notify' | 'building' | 'workers';
 
 const PANES: { id: SettingsPane; icon: string; label: string; blurb: string }[] = [
-  { id: 'you', icon: '🧍', label: 'You', blurb: 'How you look, how you see the office, and how you’re signed in.' },
+  { id: 'you', icon: '🧍', label: 'You', blurb: 'How you look, and how you’re signed in.' },
   { id: 'sound', icon: '🔊', label: 'Sound & voice', blurb: 'How loud the office is for you, and how voice chat works.' },
   { id: 'notify', icon: '🔔', label: 'Notifications', blurb: 'Hear about a worker that needs someone, or finished, while you’re somewhere else.' },
-  { id: 'building', icon: '🏢', label: 'Building', blurb: 'The map, the decorations, the sky, the dog, and where new floors are cloned.' },
+  { id: 'building', icon: '🏢', label: 'Building', blurb: 'Where new floors are cloned.' },
   { id: 'workers', icon: '🤖', label: 'Workers', blurb: 'What workers start on, how many run at once, when they go home and what the office tells them.' },
 ];
 
@@ -48,37 +37,10 @@ const setting = (title: string, scope: Scope | null, ...body: Node[]) =>
 /** Where ⚙️ Settings was last, so it opens there again. */
 let lastPane: SettingsPane = 'you';
 
-/** `outside` describes the sky over the office (see describeSky), once the server has said. `first` opens on that category instead of the last one. */
-export function openSettings(net: Net, settings: Settings, onChange: (s: Settings) => void, onCharacter: () => void, sound: Pick<OfficeSound, 'ding' | 'needsYou'>, notifier: DesktopNotifier, onSignOut: () => void, outside?: { now: string; live: boolean }, first?: SettingsPane) {
-  const seg = h('div.seg', { role: 'radiogroup', 'aria-label': 'Camera view' });
-  const note = h('p.setting-note');
-  const paint = () => {
-    seg.replaceChildren(
-      ...VIEWS.map(([view, label]) =>
-        h(
-          'button.btn',
-          {
-            type: 'button',
-            role: 'radio',
-            'aria-checked': String(settings.view === view),
-            class: settings.view === view ? 'on' : '',
-            onclick: () => {
-              if (settings.view === view) return;
-              settings = { ...settings, view };
-              onChange(settings);
-              paint();
-            },
-          },
-          label,
-        ),
-      ),
-    );
-    note.textContent = VIEWS.find(([v]) => v === settings.view)![2];
-  };
-  paint();
-
+/** `first` opens on that category instead of the last one. */
+export function openSettings(net: Net, settings: Settings, onChange: (s: Settings) => void, onCharacter: () => void, sound: Pick<OfficeSound, 'ding' | 'needsYou'>, notifier: DesktopNotifier, onSignOut: () => void, first?: SettingsPane) {
   /** A volume slider with its mute button. Dragging it turns the sound back on; letting go plays `preview`. */
-  const volumeRow = (label: string, level: 'volume' | 'music', muted: 'muted' | 'musicMuted', preview?: () => void) => {
+  const volumeRow = (label: string, level: 'volume', muted: 'muted', preview?: () => void) => {
     const slider = h('input', { type: 'range', min: 0, max: 100, step: 1, 'aria-label': label });
     const pct = h('span.vol-pct');
     const mute = h('button.btn', { type: 'button' });
@@ -117,7 +79,6 @@ export function openSettings(net: Net, settings: Settings, onChange: (s: Setting
   };
   // Voice chat: an open mic, or muted until you hold V.
   const talkRow = choiceRow('Voice chat', [[false, '🎙️ Open mic'], [true, '✋ Push to talk']], () => settings.pushToTalk, (pushToTalk) => change({ pushToTalk }));
-  const musicRow = volumeRow('Jukebox volume', 'music', 'musicMuted');
 
   // The swish of the book's pages at the bookshelf, on or off.
   const pagesRow = choiceRow('Page turns at the bookshelf', [[true, '📖 On'], [false, 'Off']], () => settings.pageTurns, (pageTurns) => change({ pageTurns }));
@@ -126,75 +87,6 @@ export function openSettings(net: Net, settings: Settings, onChange: (s: Setting
     change({ needsYouSound });
     if (needsYouSound !== 'off') sound.needsYou();
   });
-
-  // The building's holiday theme, for everyone.
-  const themeRow = h('div.seg', { role: 'radiogroup', 'aria-label': 'Holiday theme' });
-  const themeNote = h('p.setting-note');
-  const paintTheme = () => {
-    const { pick, active, by, at } = store.theme;
-    themeRow.replaceChildren(
-      ...THEME_PICKS.map((p) =>
-        h(
-          'button.btn',
-          {
-            type: 'button',
-            role: 'radio',
-            'aria-checked': String(pick === p),
-            class: pick === p ? 'on' : '',
-            onclick: () => {
-              if (store.theme.pick !== p) net.send({ t: 'theme.set', pick: p });
-            },
-          },
-          THEME_LABEL[p],
-        ),
-      ),
-    );
-    const now =
-      active === 'halloween'
-        ? 'Halloween: the workers are zombies, your hands are an undead warlock’s, the dog’s in costume, the sky’s gone creepy and there are jack-o’-lanterns everywhere.'
-        : active === 'christmas'
-          ? 'Christmas: the workers are elves, your hands are in mittens, the dog’s Rudolph, and it’s snowing outside.'
-          : 'No decorations up right now.';
-    const how = pick === 'auto' ? ' By the calendar it’s Halloween through October and Christmas through December.' : '';
-    themeNote.textContent = `${now}${how} It’s the same for everyone in the building${by ? `, set by ${by}${at ? ` ${timeAgo(at)}` : ''}` : ''}.`;
-  };
-  paintTheme();
-
-  // The building's map, for everyone: the office, the castle, the space station, or one of your own. Opening Settings
-  // has the office read its folder of maps again, so one you just added or fixed shows up.
-  net.send({ t: 'map.set' });
-  const mapRow = h('div.seg', { role: 'radiogroup', 'aria-label': 'Map' });
-  const mapNote = h('p.setting-note');
-  const mapBad = h('p.setting-note.bad', { style: 'white-space: pre-line' });
-  const paintMap = () => {
-    const { pick, by, at, custom } = store.map;
-    const choices = mapChoices(custom);
-    mapRow.replaceChildren(
-      ...choices.map((m) =>
-        h(
-          'button.btn',
-          {
-            type: 'button',
-            role: 'radio',
-            'aria-checked': String(pick === m.id),
-            class: pick === m.id ? 'on' : '',
-            disabled: !!m.error,
-            title: m.error ? `${m.id} won't load: ${m.error}` : m.description,
-            onclick: () => {
-              if (!m.error && store.map.pick !== m.id) net.send({ t: 'map.set', map: m.id });
-            },
-          },
-          `${m.icon} ${m.name}`,
-        ),
-      ),
-    );
-    const now = choices.find((m) => m.id === pick) ?? choices[0];
-    mapNote.textContent = `${now.description} It’s the same on every floor, for everyone in the building${by ? `, picked by ${by}${at ? ` ${timeAgo(at)}` : ''}` : ''}. Maps of your own go in the office’s .agent-office/maps/ folder as JSON (see docs/maps.md).`;
-    const broken = choices.filter((m) => m.error);
-    mapBad.textContent = broken.map((m) => `⚠️ ${m.id} won't load: ${m.error}`).join('\n');
-    mapBad.hidden = !broken.length;
-  };
-  paintMap();
 
   // Desktop notifications: this browser's permission, then your own on/off.
   const notifyRow = h('div.seg');
@@ -377,10 +269,12 @@ export function openSettings(net: Net, settings: Settings, onChange: (s: Setting
   const paintLeave = () => {
     const { on, by, at } = store.leaveOnMerge;
     leaveRow.replaceChildren(
-      ...([
-        [true, '🏠 Go home by themselves'],
-        [false, '🪑 Stay until sent home'],
-      ] as const).map(([value, label]) =>
+      ...(
+        [
+          [true, '🏠 Go home by themselves'],
+          [false, '🪑 Stay until sent home'],
+        ] as const
+      ).map(([value, label]) =>
         h(
           'button.btn',
           {
@@ -398,7 +292,7 @@ export function openSettings(net: Net, settings: Settings, onChange: (s: Setting
     );
     const now = on
       ? 'Once a worker’s pull request merges, it goes home as soon as it isn’t working or waiting on you and nobody has its terminal open, and its worktree and branch are deleted. A worktree with uncommitted changes, or commits that aren’t on GitHub, is kept.'
-      : 'A worker whose pull request merged stays at its desk, outlined in purple, until someone sends it home. Turned on, the ones already merged go too.';
+      : 'A worker whose pull request merged stays at its desk, with a purple badge, until someone sends it home. Turned on, the ones already merged go too.';
     leaveNote.textContent = `${now} It’s the same for everyone in the building${by ? `, set by ${by}${at ? ` ${timeAgo(at)}` : ''}` : ''}.`;
   };
   paintLeave();
@@ -433,39 +327,20 @@ export function openSettings(net: Net, settings: Settings, onChange: (s: Setting
   });
   dirDefault.addEventListener('click', () => net.send({ t: 'floor.projectsDir', dir: '' }));
 
-  // The dog on this floor: its name, breed and coat, for everyone here (see settings-dog.ts).
-  const { section: dogSection, paint: paintDog } = dogSetting(net, (body) => setting('Office dog', 'floor', ...body));
-
-  // What the sky's doing, and which clock it keeps (see settings-sky.ts).
-  const sky = outside && outsideSetting(net, outside, (body) => setting('Outside', 'office', ...body));
   const account = store.me.account;
   const signOut = h('button.btn', { type: 'button' }, '🚪 Sign out');
   signOut.addEventListener('click', onSignOut);
   const character = h('button.btn', { type: 'button' }, account ? '🧍 Change your look' : '🧍 Change your look & name');
   const panes: Record<SettingsPane, Node[]> = {
-    you: [
-      setting('Your character', null, character),
-      setting('Camera view', 'you', seg, note),
-      setting('Signed in', null, h('div.volume', {}, signOut), h('p.setting-note', {}, account ? `As ${account.name}, with your own account (${account.role}).` : 'With the shared office password.')),
-    ],
+    you: [setting('Your character', null, character), setting('Signed in', null, h('div.volume', {}, signOut), h('p.setting-note', {}, account ? `As ${account.name}, with your own account (${account.role}).` : 'With the shared office password.'))],
     sound: [
-      setting('Office sounds', 'you', soundRow, h('p.setting-note', {}, 'Workers typing, footsteps, the coffee machine, birds and rain outside, the dog, the ding when a worker is done and the alarm when one needs you. Voice chat isn’t affected.')),
+      setting('Office sounds', 'you', soundRow, h('p.setting-note', {}, 'Workers typing, footsteps, birds outside by day and crickets at night, the gong, the ding when a worker is done and the alarm when one needs you. Voice chat isn’t affected.')),
       setting('When a worker needs you', 'you', alarmRow, h('p.setting-note', {}, 'An alarm the moment a worker stops to ask you something or wants a permission. Keep reminding me rings it again, softly, every 30 seconds until someone opens that worker’s terminal. It’s as loud as the office sounds are.')),
-      setting('Page turns at the bookshelf', 'you', pagesRow, h('p.setting-note', {}, 'A soft swish each time the book in your hands turns a page, as you open a doc or scroll through one. The 🔈 at the top of the bookshelf turns it off too.')),
-      setting('Jukebox', 'you', musicRow, h('p.setting-note', {}, 'The jukebox in the lounge. Everyone on the floor hears the same song, louder the closer they are to it; this is how loud it is for you alone.')),
+      setting('Page turns at the bookshelf', 'you', pagesRow, h('p.setting-note', {}, 'A soft swish each time the docs turn a page, as you open one or scroll through it. The 🔈 at the top of the bookshelf turns it off too.')),
       setting('Voice chat', 'you', talkRow, h('p.setting-note', {}, 'Either way, V joins voice, holding V talks and you’re muted once you let go, and M mutes or unmutes. With push to talk you join muted. Leave voice from the ☰ menu.')),
     ],
-    notify: [
-      setting('Desktop notifications', 'you', notifyRow, notifyNote),
-      setting('Team notifications (Slack / Discord)', 'office', h('div.webhook', {}, hookInput, hookSave), hookActions, hookStatus),
-    ],
-    building: [
-      setting('Map', 'office', mapRow, mapNote, mapBad),
-      setting('Holiday theme', 'office', themeRow, themeNote),
-      ...(sky ? [sky.section] : []),
-      dogSection,
-      setting('Workspace folder', 'office', dirRow, dirActions, dirNote),
-    ],
+    notify: [setting('Desktop notifications', 'you', notifyRow, notifyNote), setting('Team notifications (Slack / Discord)', 'office', h('div.webhook', {}, hookInput, hookSave), hookActions, hookStatus)],
+    building: [setting('Workspace folder', 'office', dirRow, dirActions, dirNote)],
     workers: [
       setting('Default worker', 'office', agentNow, agent.element, agentActions, agentNote),
       setting('Worker limit', 'office', limitRow, limitNote),
@@ -508,27 +383,10 @@ export function openSettings(net: Net, settings: Settings, onChange: (s: Setting
 
   const close = h('button.btn.close', { 'aria-label': 'Close' }, '✕');
   const el = h('div.modal.settings', { role: 'dialog', 'aria-label': 'Settings' }, h('header', {}, h('h2', {}, '⚙️ Settings'), close), h('div.settings-body', {}, nav, ...bodies.values()));
-  const offNotify = store.on('notify', paintHook);
-  const offDog = store.on('dog', paintDog);
-  const offTheme = store.on('theme', paintTheme);
-  const offMap = store.on('map', paintMap);
-  const offLeave = store.on('leaveOnMerge', paintLeave);
-  const offLimit = [store.on('machine', paintLimit), store.on('me', paintLimit)];
-  const offDir = [store.on('projectsDir', paintDir), store.on('me', paintDir)];
-  const offPrompts = [store.on('prompts', paintAgent), store.on('prompts', paintPrompts), store.on('me', paintAgent), store.on('me', paintPrompts)];
+  const offs = [store.on('notify', paintHook), store.on('leaveOnMerge', paintLeave), store.on('machine', paintLimit), store.on('me', paintLimit), store.on('projectsDir', paintDir), store.on('me', paintDir), store.on('prompts', paintAgent), store.on('prompts', paintPrompts), store.on('me', paintAgent), store.on('me', paintPrompts)];
   const modal = openModal(el, {
     doing: '⚙️ in settings',
-    onClose: () => {
-      offNotify();
-      offDog();
-      offTheme();
-      sky?.off();
-      offMap();
-      offLeave();
-      offLimit.forEach((off) => off());
-      offDir.forEach((off) => off());
-      offPrompts.forEach((off) => off());
-    },
+    onClose: () => offs.forEach((off) => off()),
   });
   show(first ?? lastPane);
   close.addEventListener('click', () => modal.close());
