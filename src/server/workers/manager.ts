@@ -11,7 +11,7 @@ import type { ServiceOwner } from '../services.js';
 import { addUsage, newTracker, scanTracker, trackerUsage, zeroUsage, type Ledger } from '../usage.js';
 import { PtyHost, SCROLLBACK, type Adopted, type Pty } from '../ptys.js';
 import { configuredProvider, providerCommand, validateWorkerEffort, validateWorkerModel } from '../agents.js';
-import { ScrollbackStore, searchTerminal, terminalTail } from '../history.js';
+import { searchTerminal, terminalTail } from '../history.js';
 import { DSH_PROFILE_DEFAULT } from '../dsh.js';
 import { DropStore } from '../drops.js';
 import type { Capacity } from '../machine.js';
@@ -23,6 +23,7 @@ import { midTurn } from './lifecycle.js';
 import { restoreWorkers, saveWorkers } from './persist.js';
 import { WorkerPrs } from './pr.js';
 import { WIN, binScript, defaultShell, resolveCommand, shellRun, shq, writeOfficeCommands } from './process.js';
+import { Scrollbacks } from './saves.js';
 import { CARRY_ON_PROMPT, WorkerTasks } from './tasks.js';
 import { flushScreens, fullScreens, newTerm, offlineBanner, screenText, type HeadlessTerminal } from './terminal.js';
 import type { HookEnv, OpenedPr, RepoSource, RunAs, Worker, WorkerContext, WorkerEvents, WorkerHandle } from './types.js';
@@ -65,8 +66,8 @@ export class WorkerManager {
   private usageTimer: NodeJS.Timeout;
   /** Runs the workers' terminals outside the office, so they outlive a restart of it (see ptys.ts). */
   private host: PtyHost;
-  /** Each worker's terminal on disk, so a restart doesn't wipe it (see history.ts). */
-  private scrollback: ScrollbackStore;
+  /** Each worker's terminal on disk, so a restart doesn't wipe it (see saves.ts). */
+  private scrollback: Scrollbacks;
   private drops: DropStore;
   private saveTimer: NodeJS.Timeout;
   /** How many rows the floor's back office is built out: its desks past that aren't there to hire at (see WING). */
@@ -122,7 +123,7 @@ export class WorkerManager {
     this.worktrees = new WorkerTrees(this.ctx);
     this.prs = new WorkerPrs(this.ctx);
     this.host = new PtyHost(dataDir, () => this.events.toast("The workers' terminal host stopped — resuming them", 'warn'));
-    this.scrollback = new ScrollbackStore(dataDir);
+    this.scrollback = new Scrollbacks(dataDir, this.workers);
     this.drops = new DropStore(dataDir);
     restoreWorkers(this.statePath, this.workers, this.defaultProvider, (deskId) => this.deskOccupied(deskId));
     this.scrollback.prune(new Set(this.workers.keys()));
@@ -137,7 +138,7 @@ export class WorkerManager {
       }
     }, USAGE_SCAN_MS);
     this.saveTimer = setInterval(() => {
-      for (const w of this.workers.values()) if (w.unsaved) this.saveScrollback(w);
+      for (const w of this.workers.values()) if (w.unsaved) this.scrollback.queue(w.info.id);
     }, SAVE_SCROLLBACK_MS);
   }
 
@@ -600,11 +601,12 @@ export class WorkerManager {
     clearInterval(this.screenTimer);
     clearInterval(this.usageTimer);
     clearInterval(this.saveTimer);
+    this.scrollback.stop();
     for (const w of this.workers.values()) {
       clearTimeout(w.scanTimer);
       this.scanUsage(w);
-      // Before the process goes, so the next office shows what it was doing, not how it was stopped.
-      if (w.unsaved) this.saveScrollback(w);
+      // Before the process goes, so the next office shows what it was doing, not how it was stopped: every terminal whole, since one that went quiet has only its short regular save (see saves.ts) on disk.
+      this.scrollback.save(w, SCROLLBACK);
       // A DSH child cannot outlive the office the way a hosted PTY can: close its session quiescently,
       // and let the next office mark it offline and resume it (see docs/dsh-acp-integration.md).
       if (w.dsh) {
@@ -1015,12 +1017,6 @@ export class WorkerManager {
       w.info.activity = undefined;
       this.setStatus(w, 'idle');
     }
-  }
-
-  private saveScrollback(w: Worker) {
-    if (!w.term || !w.ser) return;
-    w.unsaved = false;
-    this.scrollback.save(w.info.id, terminalTail(w.term, w.ser, SCROLLBACK));
   }
 
   private persist() {
