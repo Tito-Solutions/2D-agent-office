@@ -74,9 +74,11 @@ test('the regular save keeps the last SAVED_LINES; a clean stop saves the whole 
   assert.ok(!readFileSync(saved(dir, 'a'), 'utf8').includes('line 1\r\n'), 'the oldest are left behind');
   assert.equal(w.unsaved, false, 'and it has nothing left to save');
 
-  w.unsaved = true;
+  // A worker that went quiet has nothing 'unsaved', and the short save is all that is on disk for it:
+  // the clean stop writes it whole anyway (see WorkerManager.shutdown).
+  assert.equal(w.unsaved, false);
   scrollbacks.save(w, SCROLLBACK);
-  assert.equal(savedLines(dir, 'a'), SAVED_LINES + 400, 'a clean stop saves the lot');
+  assert.equal(savedLines(dir, 'a'), SAVED_LINES + 400, 'a clean stop saves the lot, new output or not');
 });
 
 test('a closing office stands the queue down, and a worker going home takes its place in it', async (t) => {
