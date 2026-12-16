@@ -1,7 +1,7 @@
-// The 2D view (/lite): the office without the 3D, for a phone or a computer the 3D office is too
-// much for. Every worker on the floor and how it's doing, the ones waiting on someone first; its
+// The phone view (/lite): the office as a list, without the floor, for a phone or a computer the
+// office is too much for. Every worker on the floor and how it's doing, the ones waiting on someone first; its
 // terminal, with the keys a phone's keyboard hasn't got and a box to send it a prompt; and the boards
-// and the task queue. You're in the office as someone on the 2D view (PeerInfo.lite), not standing
+// and the task queue. You're in the office as someone on the phone view (PeerInfo.lite), not standing
 // anywhere in it.
 
 import { Net } from './net';
@@ -27,16 +27,10 @@ import { modelBadge, providerLabel } from './ui/provider';
 import { byUrgency, waitingInOrder, waitingLabel } from './nextup';
 import { askNotifyPermission, DesktopNotifier, notifyPermission, waitingOnSomeone } from './notify';
 import { repoChoices } from './shared/hiring';
-// The tab title counts the workers waiting on someone, on every floor, as the 3D office's does.
+// The tab title counts the workers waiting on someone, on every floor, as the office's does.
 import { renderTitle } from './shared/title';
 
-// Sent here because this browser can't draw the 3D office (see noWebGL in core/scene.ts).
-if (new URLSearchParams(location.search).get('why') === 'webgl') {
-  history.replaceState(null, '', location.pathname);
-  toast("This browser can't draw the 3D office (WebGL is off or missing), so here's the 2D view", 'warn');
-}
-
-// Your name and color from the 3D office, if this browser has been in it. Nobody sees a character
+// Your name and color from the office, if this browser has been in it. Nobody sees a character
 // of yours from here, so a look is only made up to connect with.
 const saved = loadProfile();
 store.profile = { name: saved?.name ?? 'Guest', color: saved?.color ?? AVATAR_COLORS[1], look: saved?.look ?? randomLook() };
@@ -86,7 +80,7 @@ net.onMessage((msg) => {
   }
 });
 
-/** Nothing to see up on the roof from here: down to the first floor instead (the 3D office left you up there, say). */
+/** Nothing to see up on the roof from here: down to the first floor instead (an older office left you up there, say). */
 function offTheRoof() {
   if (store.floor !== ROOF) return;
   const to = store.floors.find((f) => !f.cloning);
@@ -105,7 +99,7 @@ function renderFloors() {
   floorSelect.disabled = store.floors.length < 2;
   const p = store.project;
   const f = store.currentFloor();
-  $('floor-meta').textContent = p ? [p.branch && `⎇ ${p.branch}`, f?.repo ?? p.dir, f && `👥 ${f.people} here`].filter(Boolean).join(' · ') : store.floors.length ? '' : 'Add a project from the elevator in the 3D office.';
+  $('floor-meta').textContent = p ? [p.branch && `⎇ ${p.branch}`, f?.repo ?? p.dir, f && `👥 ${f.people} here`].filter(Boolean).join(' · ') : store.floors.length ? '' : 'Add a project from the elevator in the office.';
   // Someone waiting on another floor: a way straight there.
   const elsewhere = store.floors.filter((o) => o.id !== store.floor && o.waiting > 0 && !o.cloning);
   const box = $('elsewhere');
@@ -395,7 +389,7 @@ void (async () => {
   if (saved || store.me.account) return net.connect();
   askName((name) => {
     store.profile.name = name;
-    // No look: the 3D office still has you pick a character the first time you go in.
+    // No look: the office still has you pick a character the first time you go in.
     saveProfile({ name, color: store.profile.color });
     net.connect();
   });

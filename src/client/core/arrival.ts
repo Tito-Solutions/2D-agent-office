@@ -5,9 +5,8 @@
  * says about where you are: the project in the corner and the tab's title, the upgrade banner, and the
  * sign-ins a newcomer is greeted with.
  */
-import { OFFICE_PLAN } from '../../shared/maps';
-import { SLAB, inElevator } from '../../shared/layout';
-import { ROOF, ROOF_NAME } from '../../shared/rooftop';
+import { inElevator } from '../../shared/layout';
+import { ROOF } from '../../shared/rooftop';
 import { renderTitle } from '../shared/title';
 import { lastFloor, lastSpot, store, type Spot } from '../state';
 import { routeAccountsMessage } from '../ui/accounts';
@@ -23,10 +22,9 @@ import { restarting, showRestarting, showUpgraded } from '../ui/upgrade';
 import { routeWhiteboardMessage } from '../features/whiteboard/ui';
 import type { Ctx } from './context';
 import type { CoreState } from './ctx';
-import { builtFloors, pastTheWing } from './floors';
 import type { Parts } from './parts';
 
-export type ArrivalParts = Pick<Parts, 'worlds' | 'place' | 'travel' | 'maps' | 'views' | 'cards' | 'hoops' | 'bar' | 'golf' | 'bargames' | 'cars' | 'focus'>;
+export type ArrivalParts = Pick<Parts, 'place' | 'travel' | 'views' | 'focus'>;
 
 /**
  * Registers arriving's messages and the routers (see the order below), and what follows the upgrade,
@@ -34,7 +32,6 @@ export type ArrivalParts = Pick<Parts, 'worlds' | 'place' | 'travel' | 'maps' | 
  */
 export function installArrival(ctx: Ctx, core: CoreState, parts: ArrivalParts) {
   const { net, voice, player } = ctx;
-  const { inOffice, plan } = parts.worlds;
   const { placeAt, placeInCar } = parts.place;
 
   /** Whether the next welcome is this page's first (it puts you back where you were last time). */
@@ -59,8 +56,6 @@ export function installArrival(ctx: Ctx, core: CoreState, parts: ArrivalParts) {
     'before',
   );
   ctx.messages.on('floor.enter', () => parts.views.seatedOnArrival(), 'before');
-  ctx.messages.on('worker.remove', (msg) => parts.views.sendingHome(msg.workerId), 'before');
-  // Once the store has it (the cars have their own, registered with them, first).
   ctx.messages.onAny(() => parts.views.settled());
   ctx.messages.onAny(routeTerminalMessage);
   ctx.messages.onAny(routeChangesMessage);
@@ -70,50 +65,27 @@ export function installArrival(ctx: Ctx, core: CoreState, parts: ArrivalParts) {
   ctx.messages.onAny(routeElevatorMessage);
   ctx.messages.onAny((msg) => routeWhiteboardMessage(msg, net));
   ctx.messages.on('welcome', (msg) => {
-    const { travel, maps } = parts;
-    // A few pings, to line this page's clock up with the office's for the jukebox.
-    for (let i = 0; i < 5; i++) setTimeout(() => net.send({ t: 'ping', at: performance.now() }), 200 + i * 500);
+    const { travel } = parts;
     const mine = store.peers.get(store.you);
     if (firstWelcome && mine) {
       firstWelcome = false;
       // Where the office put you: back in the spot you left (if there's still room there), or in the elevator car.
-      travel.setPlace();
-      travel.syncStack();
-      // Back to where you were, if that was on this map (and not in the elevator: that's arriving).
-      const saved = lastSpot();
-      const sameMap = !!saved && (saved.map ?? OFFICE_PLAN.id) === plan().id;
-      // A hall of its own has nothing outside it to come back to (and its walls may have moved since).
-      const b = plan().bounds;
-      const inRoom = inOffice() || (mine.x > b.minX + 0.3 && mine.x < b.maxX - 0.3 && mine.z > b.minZ + 0.3 && mine.z < b.maxZ - 0.3);
-      if (sameMap && inRoom && !(inOffice() && (inElevator(mine.x, mine.z) || pastTheWing(mine, parts.worlds.officeWing()))) && player.fits(mine.x, mine.z, mine.y)) {
-        placeAt(mine);
+      if (!inElevator(mine.x, mine.z) && player.fits(mine.x, mine.z)) {
+        placeAt({ x: mine.x, z: mine.z, rotY: mine.rotY });
         travel.arrive('back');
       } else {
-        // The car you were in (or nearest): the garage's, if you were down there.
-        placeInCar(mine, !core.upTop && mine.y < -SLAB - 1);
+        placeInCar(mine);
         travel.arrive();
       }
       floorWentWhileAway(wasOn);
     } else if (store.floor && store.floor !== wasOn) {
       // Back after the office restarted, but not on your floor: it went while the office was down.
       travel.takenAway();
-      if (core.carrying) parts.cards.setCarrying(null);
       travel.arrive();
       floorWentWhileAway(wasOn);
     } else if (!store.floor) travel.arrive();
-    maps.offTheRoof();
+    offTheRoof();
     if (voice.inVoice || voice.sharing) net.send({ t: 'voice', voice: voice.inVoice, muted: voice.muted, sharing: voice.sharing });
-    if (player.seat) net.send({ t: 'sit', seat: player.seat.key });
-    const carrying = core.carrying;
-    if (carrying) net.send({ t: 'carry', issue: carrying.issue, title: carrying.title });
-    const shownDrink = parts.bar.shownDrink();
-    if (shownDrink) net.send({ t: 'act', drink: shownDrink });
-    if (parts.golf.golf.active) net.send({ t: 'act', golf: true });
-    const { thrower } = parts.bargames;
-    if (thrower.playing) net.send({ t: 'act', throwing: thrower.playing });
-    // The office let go of the ball for you while you were away, and of your seat in a car.
-    parts.hoops.ballNews(false);
-    parts.cars.carAgain();
     // After a reconnect the server has forgotten which terminal we had open, and what we're doing.
     parts.focus.sendDoing(true);
     const openId = openTerminalFor();
@@ -132,25 +104,8 @@ export function installArrival(ctx: Ctx, core: CoreState, parts: ArrivalParts) {
     const { travel } = parts;
     // Not a trip of yours: the floor you were on was taken off the building, and the elevator took you away.
     if (!core.trip) travel.takenAway();
-    // The card belongs to the board downstairs (or up): the office already put it back there.
-    const carrying = core.carrying;
-    if (carrying) {
-      toast(`📌 #${carrying.issue} stayed behind on the other floor's board`);
-      parts.cards.setCarrying(null);
-    }
-    // So does the ball: it's back under that floor's hoop.
-    if (parts.hoops.holding()) toast('🏀 The ball stayed behind, back under the other floor’s hoop');
-    parts.hoops.ballNews(false);
     travel.arrive();
-    // Down off a roof that isn't there any more, or the map changed on the way: where you come in on this map.
-    const { pending } = travel;
-    if (pending.offRoof || pending.placeOnArrival) {
-      pending.offRoof = false;
-      pending.placeOnArrival = false;
-      placeInCar();
-      travel.lift()?.setOpen(true);
-    }
-    parts.maps.offTheRoof();
+    offTheRoof();
   });
   ctx.messages.on('signins', () => {
     // Someone who just joined starts here: their workers need their own Claude sign-in first.
@@ -161,6 +116,13 @@ export function installArrival(ctx: Ctx, core: CoreState, parts: ArrivalParts) {
   });
   ctx.messages.on('signins.needed', (msg) => openSignIns(net, msg.why));
   ctx.messages.on('toast', (msg) => toast(msg.text, msg.level));
+
+  /** The 2D office has no roof: left up there (by an older office, say), you come down to the first floor. */
+  function offTheRoof() {
+    if (store.floor !== ROOF) return;
+    const to = store.floors.find((f) => !f.cloning);
+    if (to) net.send({ t: 'floor.go', floor: to.id });
+  }
 
   function renderUpgrade() {
     const u = store.upgrade;
@@ -178,41 +140,44 @@ export function installArrival(ctx: Ctx, core: CoreState, parts: ArrivalParts) {
   function renderProject() {
     const p = store.project;
     renderTitle();
-    if (store.floor === ROOF) {
-      const n = builtFloors().length;
-      $('project-meta').classList.remove('lobby');
-      $('project-name').textContent = `🍸 ${ROOF_NAME}`;
-      $('project-meta').textContent = `🛗 on top of ${n} floor${n === 1 ? '' : 's'} · 🎧 drum & bass`;
-      return;
-    }
     if (!p) {
       $('project-name').textContent = '🏢 Agent Office';
       $('project-meta').textContent = store.floors.length ? '🛗 Take the elevator to a floor' : '🛗 No floors yet — add a project in the elevator';
       // Where to go next, so it shows even with the floor details turned off.
       $('project-meta').classList.add('lobby');
-      ctx.world().setProjectName(store.floors.length ? 'Pick a floor' : 'Lobby');
       return;
     }
     const n = store.floors.findIndex((f) => f.id === store.floor);
     $('project-meta').classList.remove('lobby');
     $('project-name').textContent = `🏢 ${p.name}`;
     $('project-meta').textContent = [n >= 0 && `🛗 floor ${n + 1} of ${store.floors.length}`, p.branch && `⎇ ${p.branch}`, p.dir, `default: ${providerLabel(p.defaultProvider, p)}`].filter(Boolean).join(' · ');
-    ctx.world().setProjectName(p.name);
   }
   store.on('floors', renderProject);
   store.on('project', renderProject);
+
+  /** Someone on another floor started waiting on someone: a heads-up. */
+  let waitingElsewhere = new Map<string, number>();
+  store.on('floors', () => {
+    const next = new Map<string, number>();
+    for (const f of store.floors) {
+      next.set(f.id, f.waiting);
+      const before = waitingElsewhere.get(f.id);
+      if (before !== undefined && f.id !== store.floor && f.waiting > before && store.floor) toast(`🙋 ${f.waiting === 1 ? 'A worker is' : `${f.waiting} workers are`} waiting on someone on the ${f.name} floor`);
+    }
+    waitingElsewhere = next;
+  });
 
   /** Where to put you back when the office lets you in: where you are now, or before this page was loaded, where you were last time. */
   function whereNow(): Spot | null {
     return firstWelcome ? lastSpot() : parts.place.spotHere();
   }
 
-  /** You asked to come back to floor `was`, and it's gone (taken off the building, or its checkout deleted): the office sent you up to the roof. */
+  /** You asked to come back to floor `was`, and it's gone (taken off the building, or its checkout deleted). */
   function floorWentWhileAway(was: string | null) {
-    if (!was || was === ROOF || store.floor !== ROOF || store.floors.some((f) => f.id === was)) return;
+    if (!was || was === ROOF || was === store.floor || store.floors.some((f) => f.id === was)) return;
     const saved = lastSpot();
     const name = saved?.floor === was && saved.name ? saved.name : 'Your floor';
-    toast(`🛗 ${name} isn't in the building any more, so the elevator brought you up to the roof`, 'warn');
+    toast(`🛗 ${name} isn't in the building any more, so the elevator brought you ${store.floor ? 'to another floor' : 'to the lobby'}`, 'warn');
   }
 
   return { renderProject, whereNow };

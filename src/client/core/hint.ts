@@ -4,8 +4,8 @@
  */
 import type { DeskKey } from '../interaction';
 import { h } from '../ui/dom';
-import type { Interactable } from '../world/types';
 import type { Hint } from './context';
+import type { Interactable } from './types';
 
 export function key(k: string, label: string) {
   return h('span', {}, h('span.key', {}, k), label);

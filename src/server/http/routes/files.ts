@@ -17,7 +17,7 @@ export const fileRoutes = {
     path: '/api/image',
     auth: 'session',
     async handle(ctx, { res, url }) {
-      // A picture on the wall, fetched by the office so the 3D view can draw it (see decor.ts).
+      // A picture on the wall, fetched by the office for the browser (see decor.ts; the 2D office no longer hangs them).
       const r = await ctx.images.get(url.searchParams.get('url') ?? '');
       if ('error' in r) return send(res, r.status, { error: r.error });
       res.writeHead(200, {

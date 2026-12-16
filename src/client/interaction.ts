@@ -1,26 +1,20 @@
 import { canLabel } from '../shared/floorplan';
-import type { GhIssue, WorkerInfo } from '../shared/protocol';
+import type { WorkerInfo } from '../shared/protocol';
 import { isAsleep } from '../shared/status';
-import type { Interactable } from './world/types';
+import type { Interactable } from './core/types';
 
 export const DESK_KEYS = { KeyE: 'E', KeyP: 'P', KeyR: 'R', KeyX: 'X', KeyB: 'B', KeyC: 'C', KeyO: 'O', KeyL: 'L' } as const;
 export type DeskKey = (typeof DESK_KEYS)[keyof typeof DESK_KEYS];
 
 export interface InteractionState {
   worker?: WorkerInfo;
+  /** A chair at the meeting table: only a meeting seats a worker there. */
   room: boolean;
-  note: GhIssue | null;
-  carrying: boolean;
 }
 
 /** Whether a desk key has an action at the interaction currently in reach. */
 export function interactionAvailable(it: Interactable | null, key: DeskKey, state: InteractionState): boolean {
   if (!it) return false;
-
-  // A carried issue can be handed to any desk, queued, returned/swapped, or taken into a meeting.
-  if (key === 'E' && state.carrying && (it.kind === 'desk' || it.kind === 'queue' || it.kind === 'issues' || it.kind === 'meeting')) {
-    return it.kind !== 'desk' || !!it.deskId;
-  }
 
   if (it.kind === 'desk') {
     if (!it.deskId) return false;
@@ -38,12 +32,5 @@ export function interactionAvailable(it: Interactable | null, key: DeskKey, stat
     return key === 'E' || key === 'P' || (!!state.worker && (key === 'O' || key === 'X'));
   }
 
-  if (state.note && it.kind === 'issues') return key === 'E' || key === 'O';
-  if (key !== 'E') return false;
-
-  if (it.kind === 'decor') return !!it.decorId;
-  if (it.kind === 'seat') return !!it.seatId;
-  if (it.kind === 'pole') return it.pole !== undefined;
-  if (it.kind === 'car') return it.car !== undefined;
-  return true;
+  return key === 'E';
 }

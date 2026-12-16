@@ -4,16 +4,16 @@
  * at a desk; and what the hint bar says at a desk or a board agent's kiosk. Also what the boards'
  * buttons do with a worker.
  */
-import { STATION_AGENT, deskSeat, type DeskDef } from '../../../shared/layout';
+import { STATION_AGENT, type DeskDef } from '../../../shared/layout';
 import { canLabel } from '../../../shared/floorplan';
 import { officeFull, pressureNote } from '../../../shared/machine';
 import type { AgentEffort, AgentProvider, WorkerInfo } from '../../../shared/protocol';
 import { isAsleep, isBusy } from '../../../shared/status';
 import type { Ctx, Hint } from '../../core/context';
-import type { CoreState } from '../../core/ctx';
 import { seatBuilt } from '../../core/floors';
 import { aside, key } from '../../core/hint';
 import type { Parts } from '../../core/parts';
+import { seatSpot } from '../../core/plan';
 import { STATION_INFO } from '../../core/stations';
 import { askNotifyPermission, notifyPermission } from '../../notify';
 import { repoChoices } from '../../shared/hiring';
@@ -29,20 +29,20 @@ import { openRepoPulls, workerRepos } from '../../ui/repos';
 import { openTerminal } from '../../ui/terminal';
 import { hiringPaused, usageLabel, usageTitle } from '../../ui/usage';
 
-// The kinds of thing you can use that this defines (see InteractKinds in world/types.ts).
-declare module '../../world/types' {
+// The kinds of thing you can use that this defines (see InteractKinds in core/types.ts).
+declare module '../../core/types' {
   interface InteractKinds {
     desk: true;
     station: true;
   }
 }
 
-export type WorkerActionsParts = Pick<Parts, 'worlds' | 'seating' | 'walking' | 'waiting' | 'meeting' | 'cards'>;
+export type WorkerActionsParts = Pick<Parts, 'walking' | 'waiting' | 'meeting'>;
 
 /** Registers the worktree answer (worker.worktree), and defines what's done at a desk and at a board agent. */
-export function installWorkerActions(ctx: Ctx, core: CoreState, parts: WorkerActionsParts) {
-  const { player, net, me, settings } = ctx;
-  const { plan, inOffice } = parts.worlds;
+export function installWorkerActions(ctx: Ctx, parts: WorkerActionsParts) {
+  const { player, net, settings } = ctx;
+  const plan = () => ctx.plan();
   const openWorkerTerminal = (id: string) => parts.waiting.openWorkerTerminal(id);
   const openWorkerChanges = (id: string, repo?: string) => parts.waiting.openWorkerChanges(id, repo);
 
@@ -51,8 +51,7 @@ export function installWorkerActions(ctx: Ctx, core: CoreState, parts: WorkerAct
     let best: string | null = null;
     let bestD = Infinity;
     for (const d of plan().desks) {
-      if (!seatBuilt(d.id)) continue;
-      if (store.workerAtDesk(d.id)) continue;
+      if (!seatBuilt(d.id) || store.workerAtDesk(d.id)) continue;
       const dist = Math.hypot(d.x - player.pos.x, d.z - player.pos.z);
       if (dist < bestD) {
         bestD = dist;
@@ -62,7 +61,7 @@ export function installWorkerActions(ctx: Ctx, core: CoreState, parts: WorkerAct
     return best ?? firstFreeSeat() ?? null;
   }
 
-  /** The first seat nobody's at, in the map's order: the desks (as far as the floor's built out), then the overflow seats. */
+  /** The first seat nobody's at: the desks (as far as the floor's built out), then the overflow seats. */
   function firstFreeSeat(): string | undefined {
     return [...plan().desks, ...plan().overflow].find((d) => seatBuilt(d.id) && !store.workerAtDesk(d.id))?.id;
   }
@@ -77,8 +76,8 @@ export function installWorkerActions(ctx: Ctx, core: CoreState, parts: WorkerAct
     return true;
   }
 
-  function hire(deskId: string, prompt?: string, worktree = false, provider?: AgentProvider, model?: string, effort?: AgentEffort, issue?: number, repos?: string[], via?: 'herald') {
-    net.send({ t: 'worker.spawn', deskId, prompt, worktree, provider, model, effort, issue, repos: repos?.length ? repos : undefined, via });
+  function hire(deskId: string, prompt?: string, worktree = false, provider?: AgentProvider, model?: string, effort?: AgentEffort, issue?: number, repos?: string[]) {
+    net.send({ t: 'worker.spawn', deskId, prompt, worktree, provider, model, effort, issue, repos: repos?.length ? repos : undefined });
     // The moment notifications start to matter: ask once (it has to come from a key press or click).
     if (settings.notify && notifyPermission() === 'default' && !askedToNotify) {
       askedToNotify = true;
@@ -209,7 +208,7 @@ export function installWorkerActions(ctx: Ctx, core: CoreState, parts: WorkerAct
 
   function resumeWorker(w: WorkerInfo) {
     if (w.lost) return fixLostWorktree(w);
-    if (!w.sessionId && w.kind !== 'shell') toast(`${w.name} has no saved Claude session — starting a fresh one`, 'warn');
+    if (!w.sessionId && w.kind !== 'shell') toast(`${w.name} has no saved session — starting a fresh one`, 'warn');
     net.send({ t: 'worker.resume', workerId: w.id });
   }
 
@@ -284,7 +283,7 @@ export function installWorkerActions(ctx: Ctx, core: CoreState, parts: WorkerAct
     });
   }
 
-  /** Puts you in front of a desk, looking at it: the PR board's "Go to desk". */
+  /** Puts you in front of a desk: the PR board's "Go to desk". */
   function goToDesk(deskId: string) {
     const desk = plan().byId.get(deskId);
     if (!desk) return;
@@ -294,53 +293,16 @@ export function installWorkerActions(ctx: Ctx, core: CoreState, parts: WorkerAct
     toast(w ? `You're at ${desk.label}, ${w.name}'s desk` : `You're at ${desk.label}`);
   }
 
-  /** Behind the worker, looking over their shoulder at the laptop (or in front of a board agent's kiosk). */
+  /** Behind the worker's chair, looking at it (or in front of a board agent's kiosk). */
   function standAt(desk: DeskDef) {
-    const { seating } = parts;
-    if (player.seat) seating.standUp();
-    // The car first (the activities' own order has it last).
-    ctx.activities.stop('driver', 'desk');
-    ctx.activities.stopAll('desk');
     parts.walking.stopWalkingTo();
-    // In line for the throne: in front of it, where it stands.
-    const w = store.workerAtDesk(desk.id);
-    const court = parts.worlds.court();
-    const inLine = w && court ? court.spotOf(w.id) : -1;
-    if (inLine >= 0) {
-      // At the front: up on the throne, if it's free, where E is for them.
-      const throne = inLine === 0 && plan().throne ? seating.freePlace(plan().throne!) : null;
-      if (throne) {
-        player.pos.set(throne.x, throne.y, throne.z);
-        player.sit(throne);
-        me.sit(throne.hips);
-        net.send({ t: 'sit', seat: throne.key });
-        player.camYaw = throne.rotY - Math.PI;
-        player.lookPitch = -0.2;
-        return;
-      }
-      // Else beside it in line, turned to it.
-      const at = plan().lineup[inLine];
-      const x = at.x + Math.cos(at.rotY) * 1.3;
-      const z = at.z - Math.sin(at.rotY) * 1.3;
-      player.pos.set(x, parts.worlds.groundHere(x, z, 1.5), z);
-      player.vy = 0;
-      player.facing = Math.atan2(at.x - x, at.z - z);
-      player.camYaw = player.facing - Math.PI;
-      player.lookPitch = -0.2;
-      return;
-    }
-    let spot = deskSeat(desk, desk.station ? -1.6 : desk.beanbag ? 1.6 : 2.4);
-    // On a map of its own, the office's distances can land in a pillar: the nearest open floor to it.
-    const world = ctx.world();
-    if (!inOffice() && (!player.fits(spot.x, spot.z, 0) || !world.nav.walkable(spot.x, spot.z))) {
-      const [x, z] = world.nav.nearestWalkable([spot.x, spot.z]);
+    let spot = seatSpot(desk);
+    if (!player.fits(spot.x, spot.z)) {
+      const [x, z] = plan().nav.nearestWalkable([spot.x, spot.z]);
       spot = { x, z };
     }
-    player.pos.set(spot.x, 0, spot.z);
-    player.vy = 0;
-    player.facing = Math.atan2(desk.x - spot.x, desk.z - spot.z);
-    player.camYaw = player.facing - Math.PI;
-    player.lookPitch = -0.2;
+    player.place(spot.x, spot.z, Math.atan2(desk.x - spot.x, desk.z - spot.z));
+    ctx.hint.invalidate();
   }
 
   function deskHint(deskId: string): Hint {
@@ -372,13 +334,7 @@ export function installWorkerActions(ctx: Ctx, core: CoreState, parts: WorkerAct
     if (w.lost && w.worktree) {
       return {
         k: `lost|${w.id}|${w.lost.branch}|${sign}`,
-        parts: [
-          h('span.title', {}, `${sign ? `🪧 ${sign} · ` : ''}${w.name} · 🌿 worktree deleted`),
-          aside('deleted outside agent-office'),
-          key('E', 'Fix it'),
-          key('X', 'Send home'),
-          labelKey,
-        ],
+        parts: [h('span.title', {}, `${sign ? `🪧 ${sign} · ` : ''}${w.name} · 🌿 worktree deleted`), aside('deleted outside agent-office'), key('E', 'Fix it'), key('X', 'Send home'), labelKey],
       };
     }
     const doing = w.activity ? clip(w.activity, 48) : '';
@@ -420,11 +376,7 @@ export function installWorkerActions(ctx: Ctx, core: CoreState, parts: WorkerAct
       const full = officeFull(m);
       return {
         k: `${full}|${m.workers}|${m.limit}`,
-        parts: [
-          h('span.title', {}, `${info.icon} ${STATION_AGENT[kind].name}`),
-          aside(info.offer.replace(/^Ask me /, '')),
-          full ? h('span.cost', {}, `🚫 Office full · ${m.workers} of ${m.limit} workers`) : key('E', 'Prompt'),
-        ],
+        parts: [h('span.title', {}, `${info.icon} ${STATION_AGENT[kind].name}`), aside(info.offer.replace(/^Ask me /, '')), full ? h('span.cost', {}, `🚫 Office full · ${m.workers} of ${m.limit} workers`) : key('E', 'Prompt')],
       };
     }
     const doing = w.activity ? clip(w.activity, 48) : '';
@@ -444,7 +396,7 @@ export function installWorkerActions(ctx: Ctx, core: CoreState, parts: WorkerAct
   }
 
   ctx.interactions.define('desk', {
-    reach: 4.5,
+    reach: 2.6,
     hint: (it) => (it.deskId ? deskHint(it.deskId) : { k: '', parts: [] }),
     use: (it, key) => {
       if (!it.deskId) return;
@@ -462,7 +414,7 @@ export function installWorkerActions(ctx: Ctx, core: CoreState, parts: WorkerAct
     },
   });
   ctx.interactions.define('station', {
-    reach: 4.5,
+    reach: 2.4,
     hint: (it) => (it.deskId ? stationHint(it.deskId) : { k: '', parts: [] }),
     use: (it, key) => {
       if (!it.deskId) return;
@@ -496,7 +448,7 @@ export function installWorkerActions(ctx: Ctx, core: CoreState, parts: WorkerAct
     });
   }
 
-  /** What the boards' buttons do: hand an issue to a worker, queue it, call a meeting about it, go to a desk, take its card. */
+  /** What the boards' buttons do: hand an issue to a worker, queue it, call a meeting about it, go to a desk. */
   function boardActions() {
     return {
       queue: (prompt: string, title: string, issue: number, provider?: AgentProvider, model?: string, effort?: AgentEffort) => net.send({ t: 'queue.add', prompt, title, issue, provider, model, effort }),
@@ -504,9 +456,8 @@ export function installWorkerActions(ctx: Ctx, core: CoreState, parts: WorkerAct
       ask: (context: string, title: string) => sendToWorker(`✍️ ${title}`, { context }),
       meeting: (preset: MeetingPreset) => parts.meeting.showMeeting(preset),
       goToDesk,
-      pickUp: parts.cards.pickUp,
     };
   }
 
-  return { officeIsFull, firstFreeSeat, hire, hireAtDesk, resumeWorker, fixLostWorktree, pullRequestFor, standAt, boardActions };
+  return { officeIsFull, firstFreeSeat, hire, hireAtDesk, resumeWorker, fixLostWorktree, pullRequestFor, standAt, goToDesk, boardActions };
 }

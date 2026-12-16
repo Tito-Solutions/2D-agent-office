@@ -1,9 +1,9 @@
 /**
- * Who's waiting on you: N (and the count in the Workers panel) takes you to each in turn, and the
- * compass points to the ones you can't see. Also going to a worker's desk, opening its terminal
- * (waking it if it's asleep) and its changes, the search over every terminal, and the task queue's window.
+ * Who's waiting on you: N (and the count in the Workers panel) takes you to each in turn. Also going
+ * to a worker's desk, opening its terminal (waking it if it's asleep) and its changes, the search
+ * over every terminal, and the task queue's window.
  */
-import * as THREE from 'three';
+import { deskSeat } from '../../../shared/layout';
 import { isAsleep } from '../../../shared/status';
 import type { Ctx } from '../../core/context';
 import type { CoreState } from '../../core/ctx';
@@ -12,20 +12,17 @@ import { NextUp, waitingInOrder, waitingLabel } from '../../nextup';
 import { waitingOnSomeone } from '../../notify';
 import { store } from '../../state';
 import { openChanges } from '../../ui/changes';
-import { Compass, type Bearing } from '../../ui/compass';
-import { $, closeAllModals, h, modalOpen, toast } from '../../ui/dom';
+import { $, closeAllModals, h, toast } from '../../ui/dom';
 import { openQueue } from '../../ui/queue';
 import { openSearch } from '../../ui/search';
 import { openTerminal, type TerminalFind } from '../../ui/terminal';
 
-/** Registers N (and the Workers panel's count), the compass's tick ('render') and / (search). */
-export function installWaiting(ctx: Ctx, core: CoreState, parts: Pick<Parts, 'worlds' | 'views' | 'actions'>) {
-  const { player, camera, net } = ctx;
+/** Registers N (and the Workers panel's count) and / (search). */
+export function installWaiting(ctx: Ctx, core: CoreState, parts: Pick<Parts, 'actions'>) {
+  const { player, net } = ctx;
   const nextUp = new NextUp();
-  const compass = new Compass($('compass'));
   /** What the last press of N said, which the next press replaces. */
   let nextToast: HTMLElement | null = null;
-  const workerPos = new THREE.Vector3();
 
   /** N: to the first worker waiting on someone (the ones that need you, then the ones that are done, longest first), and on each press after, the next. */
   function goToNextWaiting() {
@@ -42,10 +39,10 @@ export function installWaiting(ctx: Ctx, core: CoreState, parts: Pick<Parts, 'wo
     nextToast = toast(`${w.status === 'needs_input' ? `🙋 ${w.name} needs you` : `✅ ${w.name} is done`}${of}. E opens its terminal`);
   }
 
-  /** Puts you behind worker `id`, looking over its shoulder, with any window closed. False when there's no getting there (you're between floors, or it's gone). */
+  /** Puts you behind worker `id`, with any window closed. False when there's no getting there (you're between floors, or it's gone). */
   function goToWorker(id: string): boolean {
     const w = store.workers.get(id);
-    const desk = w && parts.worlds.plan().byId.get(w.deskId);
+    const desk = w && ctx.plan().byId.get(w.deskId);
     if (core.trip || !desk) return false;
     closeAllModals();
     parts.actions.standAt(desk);
@@ -63,11 +60,12 @@ export function installWaiting(ctx: Ctx, core: CoreState, parts: Pick<Parts, 'wo
     let best: string | undefined;
     let bestD = 2.5;
     for (const w of store.workers.values()) {
-      const v = parts.views.workerViews.get(w.id);
-      if (!v || !waitingOnSomeone(w)) continue;
-      const d = v.model.root.getWorldPosition(workerPos).distanceTo(player.pos);
-      if (d < bestD) {
-        bestD = d;
+      const d = ctx.plan().byId.get(w.deskId);
+      if (!d || !waitingOnSomeone(w)) continue;
+      const at = deskSeat(d, 0.85);
+      const dist = Math.hypot(at.x - player.pos.x, at.z - player.pos.z);
+      if (dist < bestD) {
+        bestD = dist;
         best = w.id;
       }
     }
@@ -89,25 +87,6 @@ export function installWaiting(ctx: Ctx, core: CoreState, parts: Pick<Parts, 'wo
       goToNextWaiting();
     },
   });
-
-  const bearings: Bearing[] = [];
-  const heads: THREE.Vector3[] = [];
-  /** Arrows to the waiting workers you can't see from where you're looking. */
-  function pointToWaiting(now: number) {
-    bearings.length = 0;
-    if (!core.trip && !modalOpen()) {
-      for (const w of store.workers.values()) {
-        const v = parts.views.workerViews.get(w.id);
-        if (!v || !waitingOnSomeone(w)) continue;
-        const at = v.model.root.getWorldPosition((heads[bearings.length] ??= new THREE.Vector3()));
-        at.y += 1.2;
-        bearings.push({ id: w.id, name: w.name, status: w.status, at });
-      }
-    }
-    compass.update(camera, bearings, now);
-  }
-  // Over the frame once it's drawn (the camera's where it's drawn from).
-  ctx.ticks.add('render', ({ now }) => pointToWaiting(now));
 
   /** Opening a sleeping worker's terminal wakes it, so there's nothing to press first. */
   function openWorkerTerminal(id: string, find?: TerminalFind) {

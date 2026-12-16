@@ -1,244 +1,144 @@
 import './character.css';
-import * as THREE from 'three';
-import { OutlineEffect } from 'three/examples/jsm/effects/OutlineEffect.js';
 import { HAIR_COLOR_NAMES, HAIR_COLORS, HAIR_STYLES, SKIN_TONES, randomLook, randomName, type Look } from '../../shared/avatar';
 import { AVATAR_COLORS, saveProfile, store, type Profile } from '../state';
-import { Person } from '../world/character';
-import { toonUnique } from '../world/toon';
+import { Camera } from '../core/camera';
+import { drawPerson } from '../core/draw/people';
 import { h, openModal } from './dom';
 
-/** A turntable with your character on it, drawn with its own small renderer. */
-class Preview {
-  readonly person: Person;
-  private renderer: THREE.WebGLRenderer;
-  private effect: OutlineEffect;
-  private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(28, 1, 0.1, 20);
-  private raf = 0;
-  private resize: ResizeObserver;
-  private yaw = 0.5;
-  private dragging = false;
-  private lastDrag = -Infinity;
-  private hopT = -1;
-
-  constructor(
-    private canvas: HTMLCanvasElement,
-    p: Profile,
-  ) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.shadowMap.enabled = true;
-    this.effect = new OutlineEffect(this.renderer, { defaultThickness: 0.0045, defaultColor: [0.17, 0.18, 0.26] });
-
-    this.scene.add(new THREE.HemisphereLight('#fff5e6', '#c9a27a', 1.5));
-    this.scene.add(new THREE.AmbientLight('#ffffff', 0.5));
-    const sun = new THREE.DirectionalLight('#fff1d6', 2.2);
-    sun.position.set(-3, 6, 5);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
-    sun.shadow.bias = -0.0008;
-    sun.shadow.normalBias = 0.02;
-    Object.assign(sun.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2, near: 0.5, far: 20 });
-    this.scene.add(sun);
-    const rug = new THREE.Mesh(new THREE.CircleGeometry(0.9, 40), toonUnique('#ffd6a5'));
-    rug.rotation.x = -Math.PI / 2;
-    rug.receiveShadow = true;
-    rug.material.userData.outlineParameters = { visible: false };
-    this.scene.add(rug);
-
-    this.person = new Person(p.name, p.color, p.look);
-    this.person.showLabel(false);
-    this.scene.add(this.person.root);
-    this.camera.position.set(0, 1.35, 4.6);
-    this.camera.lookAt(0, 0.95, 0);
-
-    this.resize = new ResizeObserver(() => this.fit());
-    this.resize.observe(canvas);
-    this.fit();
-
-    canvas.addEventListener('pointerdown', (e) => {
-      this.dragging = true;
-      canvas.setPointerCapture(e.pointerId);
-    });
-    canvas.addEventListener('pointermove', (e) => {
-      if (!this.dragging) return;
-      this.yaw += e.movementX * 0.012;
-      this.lastDrag = performance.now();
-    });
-    const release = () => {
-      this.dragging = false;
-      this.lastDrag = performance.now();
-    };
-    canvas.addEventListener('pointerup', release);
-    canvas.addEventListener('pointercancel', release);
-
-    let last = performance.now();
-    const frame = (now: number) => {
-      const dt = Math.min(0.1, (now - last) / 1000);
-      last = now;
-      this.tick(dt, now / 1000);
-      this.raf = requestAnimationFrame(frame);
-    };
-    this.raf = requestAnimationFrame(frame);
-  }
-
-  /** A little hop and wave, to show a change landed. */
-  cheer() {
-    this.hopT = 0;
-    this.person.reach();
-  }
-
-  private fit() {
-    const w = this.canvas.clientWidth;
-    const hgt = this.canvas.clientHeight;
-    if (!w || !hgt) return;
-    this.renderer.setSize(w, hgt, false);
-    this.camera.aspect = w / hgt;
-    this.camera.updateProjectionMatrix();
-  }
-
-  private tick(dt: number, t: number) {
-    // Left alone, the character sways from side to side so you see the hair from every angle.
-    if (!this.dragging && performance.now() - this.lastDrag > 1500) {
-      const want = Math.sin(t * 0.6) * 1.1;
-      this.yaw += (want - this.yaw) * Math.min(1, dt * 1.5);
-    }
-    this.person.root.rotation.y = this.yaw;
-    let y = 0;
-    if (this.hopT >= 0) {
-      this.hopT += dt * 3.2;
-      y = Math.sin(Math.min(1, this.hopT) * Math.PI) * 0.18;
-      if (this.hopT >= 1) this.hopT = -1;
-    }
-    this.person.root.position.y = y;
-    this.person.update(dt, t, false, y > 0.01);
-    this.effect.render(this.scene, this.camera);
-  }
-
-  dispose() {
-    cancelAnimationFrame(this.raf);
-    this.resize.disconnect();
-    this.scene.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose();
-    });
-    this.renderer.dispose();
-    this.renderer.forceContextLoss();
-  }
-}
-
 /**
- * The character select screen: your name, skin tone, hair and shirt, with a live preview.
- * `first` is the one you see when you join: closing it goes in as whoever's picked so far.
+ * The character select screen: your name (unless your account has one), your color, and your look
+ * (skin, hair and hairstyle), with a preview of you as the office draws you. `first` is the first
+ * time in this browser: it can't be skipped, and there's a button to make a name up.
  */
-export function openCharacter(first: boolean, onSave: (p: Profile) => void) {
-  const pick: Profile = { ...store.profile, look: { ...store.profile.look } };
-  const canvas = h('canvas', { 'aria-label': 'Your character, drag to spin' }) as HTMLCanvasElement;
-  const preview = new Preview(canvas, pick);
-
-  // Leave the name blank (or skip this) and you go by the made-up one in the box; 🎲 deals another.
-  // Guest is what you were before you picked one, so it isn't a name to keep.
-  const input = h('input', { type: 'text', maxlength: 24, value: pick.name === 'Guest' ? '' : pick.name, placeholder: randomName(), 'aria-label': 'Your name' }) as HTMLInputElement;
-  const reroll = h('button.btn', { type: 'button', title: 'Random name', 'aria-label': 'Random name' }, '🎲');
-  reroll.addEventListener('click', () => {
-    let name = randomName();
-    while (name === input.value || name === input.placeholder) name = randomName();
-    input.value = input.placeholder = name;
-    input.focus();
-  });
-  const typedName = () => input.value.trim().slice(0, 24) || input.placeholder;
-  // Your account's name is the one everyone sees; only the look is yours to change here.
+export function openCharacter(first: boolean, onDone: (p: Profile) => void) {
   const account = store.me.account;
-  if (account) {
-    input.value = account.name;
-    input.readOnly = true;
-    input.title = 'Your account name';
-  }
+  let name = store.profile.name;
+  let color = store.profile.color;
+  let look: Look = { ...store.profile.look };
 
-  const skinRow = h('div.swatches', { role: 'radiogroup', 'aria-label': 'Skin tone' });
-  const styleRow = h('div.seg', { role: 'radiogroup', 'aria-label': 'Hair style' });
-  const hairRow = h('div.swatches', { role: 'radiogroup', 'aria-label': 'Hair color' });
-  const shirtRow = h('div.swatches', { role: 'radiogroup', 'aria-label': 'Shirt color' });
-
-  const swatch = (color: string, label: string, on: boolean, choose: () => void) =>
-    h('button.swatch', { type: 'button', role: 'radio', 'aria-checked': String(on), style: `background:${color}`, class: on ? 'sel' : '', 'aria-label': label, title: label, onclick: choose });
-
-  const change = (look: Partial<Look>, color?: string) => {
-    Object.assign(pick.look, look);
-    if (color) pick.color = color;
-    preview.person.setLook(pick.look);
-    preview.person.setColor(pick.color);
-    preview.cheer();
-    paint();
+  const canvas = h('canvas', { width: 250, height: 300, 'aria-label': 'Your character' }) as HTMLCanvasElement;
+  const stage = h('div.charsel-stage', {}, canvas, h('span.tip', {}, 'This is you, as everyone sees you'));
+  const cam = new Camera();
+  cam.resize(250, 300);
+  cam.bounds = { minX: -2, maxX: 2, minZ: -2.4, maxZ: 2.4 };
+  cam.zoom = 1;
+  let phase = 0;
+  let raf = 0;
+  const paint = () => {
+    const g = canvas.getContext('2d')!;
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    cam.update(1, { x: 0, z: 0 });
+    phase += 0.09;
+    drawPerson(g, cam, { x: 0, z: 0.4, facing: 0.35, color, look, name, moving: true, walkPhase: phase, you: true }, performance.now());
+    raf = requestAnimationFrame(paint);
   };
 
-  const paint = () => {
-    const { skin, hair, style } = pick.look;
-    skinRow.replaceChildren(...SKIN_TONES.map((c, i) => swatch(c, `Skin tone ${i + 1} of ${SKIN_TONES.length}`, i === skin, () => change({ skin: i }))));
+  const nameInput = h('input', { type: 'text', maxlength: 24, value: name, placeholder: 'Your name', 'aria-label': 'Your name', autocomplete: 'nickname' }) as HTMLInputElement;
+  nameInput.addEventListener('input', () => (name = nameInput.value.trim() || name));
+  const shuffle = h('button.btn', { type: 'button', title: 'A name made up for you' }, '🎲');
+  shuffle.addEventListener('click', () => {
+    name = randomName();
+    nameInput.value = name;
+  });
+
+  /** A row of swatches, one picked. */
+  const swatches = (colors: readonly string[], pick: (i: number) => void, picked: () => number, names?: readonly string[]) => {
+    const row = h('div.swatches');
+    const draw = () =>
+      row.replaceChildren(
+        ...colors.map((c, i) =>
+          h('button.swatch', {
+            type: 'button',
+            style: `background:${c}`,
+            class: picked() === i ? 'sel' : '',
+            'aria-label': names?.[i] ?? c,
+            title: names?.[i] ?? c,
+            onclick: () => {
+              pick(i);
+              draw();
+            },
+          }),
+        ),
+      );
+    draw();
+    return row;
+  };
+  const colorRow = swatches(
+    AVATAR_COLORS,
+    (i) => (color = AVATAR_COLORS[i]),
+    () => AVATAR_COLORS.indexOf(color),
+  );
+  const skinRow = swatches(
+    SKIN_TONES,
+    (i) => (look = { ...look, skin: i }),
+    () => look.skin,
+  );
+  const hairRow = swatches(
+    HAIR_COLORS,
+    (i) => (look = { ...look, hair: i }),
+    () => look.hair,
+    HAIR_COLOR_NAMES,
+  );
+  const styleRow = h('div.seg', { role: 'radiogroup', 'aria-label': 'Hairstyle' });
+  const drawStyles = () =>
     styleRow.replaceChildren(
-      ...HAIR_STYLES.map((name, i) =>
-        h('button.btn', { type: 'button', role: 'radio', 'aria-checked': String(i === style), class: i === style ? 'on' : '', onclick: () => change({ style: i }) }, name),
+      ...HAIR_STYLES.map((s, i) =>
+        h(
+          'button.btn',
+          {
+            type: 'button',
+            role: 'radio',
+            'aria-checked': String(look.style === i),
+            class: look.style === i ? 'on' : '',
+            onclick: () => {
+              look = { ...look, style: i };
+              drawStyles();
+            },
+          },
+          s,
+        ),
       ),
     );
-    hairRow.replaceChildren(...HAIR_COLORS.map((c, i) => swatch(c, HAIR_COLOR_NAMES[i], i === hair, () => change({ hair: i }))));
-    shirtRow.replaceChildren(...AVATAR_COLORS.map((c) => swatch(c, `Shirt ${c}`, c === pick.color, () => change({}, c))));
-  };
+  drawStyles();
+  const random = h('button.btn', { type: 'button' }, '🎲 Surprise me');
+  random.addEventListener('click', () => {
+    look = randomLook();
+    color = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
+    for (const el of [skinRow, hairRow, colorRow]) el.querySelectorAll('.swatch').forEach((b, i) => b.classList.toggle('sel', i === (el === skinRow ? look.skin : el === hairRow ? look.hair : AVATAR_COLORS.indexOf(color))));
+    drawStyles();
+  });
+
+  const done = h('button.btn.primary', { type: 'button' }, first ? 'Come on in' : 'Save');
+  const opts = h(
+    'div.charsel-opts',
+    {},
+    account ? h('p.setting-note', { style: 'margin:0 0 8px' }, `You're ${account.name}, with your own account.`) : h('label', {}, 'Name'),
+    account ? null : h('div.webhook', {}, nameInput, shuffle),
+    h('label', {}, 'Color'),
+    colorRow,
+    h('label', {}, 'Skin'),
+    skinRow,
+    h('label', {}, 'Hair'),
+    hairRow,
+    h('label', {}, 'Hairstyle'),
+    styleRow,
+    h('div.seg', { style: 'margin-top:14px' }, random),
+  );
+  const el = h(
+    'div.modal.charsel',
+    { role: 'dialog', 'aria-label': 'Your character' },
+    h('header', {}, h('h2', {}, first ? '👋 Who are you?' : '🧍 Your character')),
+    h('div.body', {}, stage, opts),
+    h('footer', {}, h('span.grow', {}, 'Your teammates see your name and color on what you type and send.'), done),
+  );
+  const modal = openModal(el, { escCloses: !first, backdropCloses: !first, onClose: () => cancelAnimationFrame(raf) });
   paint();
-
-  const surprise = h('button.btn', { type: 'button', title: 'Random look' }, '🎲 Surprise me');
-  surprise.addEventListener('click', () => change(randomLook(), AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)]));
-  const save = h('button.btn.primary', { type: 'submit' }, first ? 'Enter the office 🚪' : 'Save');
-  const close = h('button.btn.close', { type: 'button', 'aria-label': 'Close', title: first ? 'Skip: go in with this look (Esc)' : 'Close (Esc)' }, '✕');
-
-  const form = h(
-    'form.modal.charsel',
-    { role: 'dialog', 'aria-label': 'Pick your character' },
-    h('header', {}, h('h2', {}, first ? '👋 Pick your character' : '🧍 Your character'), close),
-    h(
-      'div.body',
-      {},
-      h('div.charsel-stage', {}, canvas, h('span.tip', {}, 'Drag to spin')),
-      h(
-        'div.charsel-opts',
-        {},
-        h('label', {}, 'Your name'),
-        account ? input : h('div.webhook', {}, input, reroll),
-        account ? h('p.setting-note', {}, `🔑 Signed in as ${account.name}, so that's your name here.`) : null,
-        h('label', {}, 'Skin tone'),
-        skinRow,
-        h('label', {}, 'Hair'),
-        styleRow,
-        h('label', {}, 'Hair color'),
-        hairRow,
-        h('label', {}, 'Shirt'),
-        shirtRow,
-      ),
-    ),
-    h('footer', {}, surprise, h('span.grow'), save),
-  ) as HTMLFormElement;
-
-  let done = false;
-  const finish = (name: string) => {
-    done = true;
-    store.profile = { name, color: pick.color, look: { ...pick.look } };
-    saveProfile(store.profile);
+  done.addEventListener('click', () => {
+    const p: Profile = { name: account?.name ?? (nameInput.value.trim() || name), color, look };
+    saveProfile(p);
+    store.profile = p;
     modal.close();
-    onSave(store.profile);
-  };
-  const modal = openModal(form, {
-    // A stray click shouldn't skip the first one; ✕ and Esc still do.
-    backdropCloses: !first,
-    doing: '🪞 picking a new look',
-    onClose: () => {
-      preview.dispose();
-      // The office only lets you in with a character: skipping it goes in with this one, and the name in the box.
-      if (first && !done) finish(typedName());
-    },
+    onDone(p);
   });
-  close.addEventListener('click', () => modal.close());
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    finish(typedName());
-  });
-  if (!account) setTimeout(() => input.focus(), 30);
+  if (!account) setTimeout(() => nameInput.focus(), 30);
 }

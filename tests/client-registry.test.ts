@@ -358,11 +358,11 @@ test('interactions: one definition per kind, with its reach, hint and use', () =
 function clientSources(): { file: string; src: string }[] {
   const root = path.join(import.meta.dirname, '../src/client');
   const code = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-  return (readdirSync(root, { recursive: true }) as string[]).filter((rel) => rel.endsWith('.ts')).map((file) => ({ file, src: code(readFileSync(path.join(root, file), 'utf8')) }));
+  return (readdirSync(root, { recursive: true }) as string[]).filter((rel) => rel.endsWith('.ts')).map((rel) => ({ file: rel.split(path.sep).join('/'), src: code(readFileSync(path.join(root, rel), 'utf8')) }));
 }
 
 /**
- * The kinds of thing you can use, as the client adds them to world/types.ts's InteractKinds (each
+ * The kinds of thing you can use, as the client adds them to core/types.ts's InteractKinds (each
  * where it's defined), with the file each is added in. Every `interface InteractKinds` in the client
  * is read, and each line in one must be a kind (`name: true;`), so none can slip past.
  */
@@ -379,7 +379,7 @@ function interactKinds(): { kind: string; file: string }[] {
       }
     }
     // Declared any other way, the scan above wouldn't see it.
-    assert.equal([...src.matchAll(/\bInteractKinds\b/g)].length - [...src.matchAll(/interface InteractKinds\b/g)].length, file === 'world/types.ts' ? 1 : 0, `${file} names InteractKinds other than to add kinds to it`);
+    assert.equal([...src.matchAll(/\bInteractKinds\b/g)].length - [...src.matchAll(/interface InteractKinds\b/g)].length, file === 'core/types.ts' ? 1 : 0, `${file} names InteractKinds other than to add kinds to it`);
   }
   return out;
 }
@@ -391,17 +391,17 @@ function definedKinds(): { kind: string; file: string }[] {
   return out;
 }
 
-test('InteractKind is the kinds added to InteractKinds, and world/types.ts adds none itself', () => {
-  const src = readFileSync(path.join(import.meta.dirname, '../src/client/world/types.ts'), 'utf8');
+test('InteractKind is the kinds added to InteractKinds, and core/types.ts adds none itself', () => {
+  const src = readFileSync(path.join(import.meta.dirname, '../src/client/core/types.ts'), 'utf8');
   assert.match(src, /^export interface InteractKinds \{\}$/m);
   assert.match(src, /^export type InteractKind = keyof InteractKinds;$/m);
-  assert.deepEqual(interactKinds().filter((k) => k.file === 'world/types.ts'), []);
+  assert.deepEqual(interactKinds().filter((k) => k.file === 'core/types.ts'), []);
 });
 
 test('every kind of thing you can use has exactly one definition, in the file that adds the kind, and nothing else is defined', () => {
   const added = interactKinds();
   const kinds = added.map((k) => k.kind);
-  assert.ok(kinds.length >= 31, `found ${kinds.length} kinds`);
+  assert.ok(kinds.length >= 12, `found ${kinds.length} kinds`);
   assert.deepEqual(
     kinds.filter((k, i) => kinds.indexOf(k) !== i),
     [],

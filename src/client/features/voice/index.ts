@@ -1,18 +1,13 @@
 /**
  * Voice and screen sharing: V to join voice (then push to talk), M to mute, sharing your screen, the
- * shared screens' thumbnails, watching one full screen, and which of them is up on the office TV.
+ * shared screens' thumbnails, and watching one full screen.
  */
 import type { Ctx } from '../../core/context';
 import { store } from '../../state';
 import { $, h, openModal, toast } from '../../ui/dom';
 
-export interface VoiceDeps {
-  /** The office TV, which shows a screen someone's sharing (see features/tv). */
-  tv: { show(stream: MediaStream | null): void };
-}
-
 /** Registers V and M, voice's messages, and listens for V coming up (captured) and the window losing focus. */
-export function installVoice(ctx: Ctx, deps: VoiceDeps) {
+export function installVoice(ctx: Ctx) {
   const { voice } = ctx;
 
   async function toggleVoice() {
@@ -59,7 +54,7 @@ export function installVoice(ctx: Ctx, deps: VoiceDeps) {
     if (local) out.push(['You', local]);
     for (const [id, s] of voice.remoteScreens()) {
       const peer = store.peers.get(id);
-      // A screen shared on another floor is on that floor's TV.
+      // A screen shared on another floor stays on that floor.
       if (peer && !store.onMyFloor(peer)) continue;
       out.push([peer?.name ?? 'Someone', s]);
     }
@@ -68,10 +63,6 @@ export function installVoice(ctx: Ctx, deps: VoiceDeps) {
 
   function refreshShares() {
     const shares = currentShares();
-    // Remote shares win the TV; your own share is what others see anyway.
-    const pick = shares.find(([who]) => who !== 'You') ?? shares[0];
-    const stream = pick?.[1] ?? null;
-    deps.tv.show(stream);
     const box = $('shares');
     box.replaceChildren(
       ...shares
@@ -93,7 +84,6 @@ export function installVoice(ctx: Ctx, deps: VoiceDeps) {
       return;
     }
     const video = h('video', { autoplay: true, playsinline: true, muted: true }) as HTMLVideoElement;
-    // What's on the TV: someone else's screen before your own.
     const [who, stream] = streams.find(([name]) => name !== 'You') ?? streams[0];
     video.srcObject = stream;
     const close = h('button.btn.close', { 'aria-label': 'Close' }, '✕');
