@@ -102,7 +102,6 @@ export function openPrompt(opts: PromptOptions) {
         // storage blocked
       }
     }
-    role?.remember();
     const worktree = !!opts.worktreeOption && wtBox.checked;
     opts.onSubmit(text, { worktree, provider: provider?.value(), model: provider?.model(), effort: provider?.effort(), repos: worktree ? repos.value() : [], role: role?.value() });
   };

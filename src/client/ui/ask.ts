@@ -107,7 +107,6 @@ export function openAsk(opts: AskOptions) {
     }
     if (!to && provider && !provider.valid()) return;
     modal.close();
-    if (!to) role?.remember();
     if (!to && opts.worktreeOption) {
       try {
         localStorage.setItem(WT_KEY, wtBox.checked ? '1' : '0');
